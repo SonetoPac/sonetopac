@@ -50,6 +50,15 @@ export function jsonError(
   requestId = createCorrelationId()
 ): NextResponse<ApiErrorBody> {
   if (isAppError(err)) {
+    const headers: Record<string, string> = { ...NO_STORE_HEADERS };
+    if (
+      err.code === 'RATE_LIMITED' &&
+      err.details &&
+      typeof err.details === 'object' &&
+      'retryAfterSeconds' in err.details
+    ) {
+      headers['Retry-After'] = String((err.details as { retryAfterSeconds: number }).retryAfterSeconds);
+    }
     return NextResponse.json(
       {
         success: false,
@@ -60,7 +69,7 @@ export function jsonError(
         },
         requestId,
       },
-      { status: err.statusCode, headers: NO_STORE_HEADERS }
+      { status: err.statusCode, headers }
     );
   }
 

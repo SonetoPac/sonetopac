@@ -4,7 +4,13 @@ import { CondominiumModel, UserModel } from '@/modules/models';
 import { hashPassword, verifyPassword } from '@/lib/security/password';
 import { generateTotpCode, generateTotpSecret, verifyTotpCode } from '@/lib/security/totp';
 import { createSession, revokeAllUserSessions, validateSessionToken } from '@/modules/auth/session';
-import { checkRateLimit, resetRateLimits } from '@/lib/security/rate-limit';
+import {
+  assertIpNotBlocked,
+  checkRateLimit,
+  clearIpLoginAttempts,
+  recordFailedLoginAttempt,
+  resetRateLimits,
+} from '@/lib/security/rate-limit';
 import { AppError } from '@/lib/errors';
 
 describe('Phase 04 — Auth, Sessions, MFA & Rate Limiting', () => {
@@ -80,5 +86,39 @@ describe('Phase 04 — Auth, Sessions, MFA & Rate Limiting', () => {
       nowMs,
     });
     expect(replay.valid).toBe(false);
+  });
+
+  it('F04-T03b: blocks IP after > 20 failed login attempts in 10 min and restores after 10 min', async () => {
+    const start = new Date('2026-12-02T12:00:00.000Z');
+    const ip = '203.0.113.42';
+
+    // 20 failed attempts do not block yet
+    for (let i = 1; i <= 20; i++) {
+      const res = await recordFailedLoginAttempt(ip, start);
+      expect(res.blocked).toBe(false);
+    }
+    await expect(assertIpNotBlocked(ip, start)).resolves.toBeUndefined();
+
+    // 21st attempt (> 20) triggers automatic 10-minute block
+    const blockedRes = await recordFailedLoginAttempt(ip, start);
+    expect(blockedRes.blocked).toBe(true);
+    expect(blockedRes.retryAfterSeconds).toBe(600);
+
+    await expect(assertIpNotBlocked(ip, new Date(start.getTime() + 60_000))).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      statusCode: 429,
+    });
+
+    // Different IP is unaffected
+    await expect(assertIpNotBlocked('198.51.100.10', start)).resolves.toBeUndefined();
+
+    // After 10 minutes + 1s, block is automatically restored
+    const after10Min = new Date(start.getTime() + 10 * 60_000 + 1000);
+    await expect(assertIpNotBlocked(ip, after10Min)).resolves.toBeUndefined();
+
+    // Successful login clears counter
+    await recordFailedLoginAttempt(ip, after10Min);
+    await clearIpLoginAttempts(ip);
+    await expect(assertIpNotBlocked(ip, after10Min)).resolves.toBeUndefined();
   });
 });

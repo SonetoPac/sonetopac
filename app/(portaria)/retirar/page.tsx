@@ -23,6 +23,8 @@ export default function RetirarPage() {
   const { toast } = useToast();
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
+  const [acceptedTerm, setAcceptedTerm] = useState(false);
   const [receiverName, setReceiverName] = useState('');
   const [receiverType, setReceiverType] = useState<'RECIPIENT' | 'RESIDENT' | 'AUTHORIZED_THIRD_PARTY'>('RECIPIENT');
   const [authorizationEvidence, setAuthorizationEvidence] = useState('');
@@ -50,13 +52,25 @@ export default function RetirarPage() {
   useEffect(() => {
     if (!signatureMode || !canvasRef.current) return;
     const canvas = canvasRef.current;
-    const ratio = Math.max(window.devicePixelRatio || 1, 1);
-    canvas.width = canvas.offsetWidth * ratio;
-    canvas.height = canvas.offsetHeight * ratio;
-    canvas.getContext('2d')?.scale(ratio, ratio);
-    padRef.current = new SignaturePad(canvas, { backgroundColor: 'rgb(255,255,255)' });
+    const resize = () => {
+      const existingData = padRef.current?.toData();
+      const ratio = Math.max(window.devicePixelRatio || 1, 1);
+      canvas.width = canvas.offsetWidth * ratio;
+      canvas.height = canvas.offsetHeight * ratio;
+      canvas.getContext('2d')?.scale(ratio, ratio);
+      if (!padRef.current) {
+        padRef.current = new SignaturePad(canvas, { backgroundColor: 'rgb(255,255,255)' });
+      }
+      if (existingData && existingData.length > 0) {
+        padRef.current.fromData(existingData);
+      }
+    };
+    resize();
+    window.addEventListener('resize', resize);
     return () => {
+      window.removeEventListener('resize', resize);
       padRef.current?.off();
+      padRef.current = null;
     };
   }, [signatureMode]);
 
@@ -75,6 +89,10 @@ export default function RetirarPage() {
   async function handleConfirmPickup() {
     if (isOffline) {
       toast({ variant: 'error', title: 'Retirada definitiva bloqueada sem internet.' });
+      return;
+    }
+    if (!acceptedTerm) {
+      toast({ variant: 'warning', title: 'Confirme o termo de recebimento antes de prosseguir.' });
       return;
     }
     if (!padRef.current || padRef.current.isEmpty()) {
@@ -152,6 +170,14 @@ export default function RetirarPage() {
             Declaro que recebi as encomendas acima listadas em perfeitas condições. Recebedor:{' '}
             <strong>{receiverName}</strong>
           </p>
+          <label className="flex items-center gap-2 text-xs font-medium min-h-[36px]">
+            <input
+              type="checkbox"
+              checked={acceptedTerm}
+              onChange={(e) => setAcceptedTerm(e.target.checked)}
+            />
+            Li e concordo com o termo de recebimento acima
+          </label>
           <canvas
             ref={canvasRef}
             className="w-full h-56 border-2 border-dashed border-[var(--border)] rounded-xl bg-white touch-none"
@@ -185,8 +211,21 @@ export default function RetirarPage() {
 
       <Card className="space-y-2">
         <p className="text-sm font-semibold">1. Selecione as encomendas (mesma unidade)</p>
+        <Input
+          placeholder="Filtrar por protocolo, unidade ou destinatário..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
         <div className="space-y-2 max-h-64 overflow-y-auto">
-          {data?.items.map((pkg) => (
+          {(data?.items ?? [])
+            .filter(
+              (pkg) =>
+                !search.trim() ||
+                pkg.protocol.toLowerCase().includes(search.toLowerCase()) ||
+                pkg.recipientName.toLowerCase().includes(search.toLowerCase()) ||
+                pkg.apartmentSnapshot.number.toLowerCase().includes(search.toLowerCase())
+            )
+            .map((pkg) => (
             <label
               key={pkg._id}
               className="flex items-center gap-3 p-2 rounded-xl border border-[var(--border)] cursor-pointer min-h-[44px]"

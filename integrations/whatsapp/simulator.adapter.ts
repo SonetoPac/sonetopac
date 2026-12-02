@@ -12,7 +12,7 @@ export class WhatsAppSimulatorAdapter implements WhatsAppAdapter {
     this.nextOutcome = outcome;
   }
 
-  async sendPackageArrived(_input: SendPackageNotificationInput): Promise<WhatsAppSendOutcome> {
+  async sendPackageArrived(): Promise<WhatsAppSendOutcome> {
     if (this.nextOutcome) {
       const out = this.nextOutcome;
       this.nextOutcome = null;

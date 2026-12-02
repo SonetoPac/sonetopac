@@ -7,12 +7,29 @@ import { apiFetch } from '@/lib/http/client';
 import { Card, Badge } from '@/components/ui';
 
 export default function PortariaHomePage() {
+  const summary = useQuery({
+    queryKey: ['portaria', 'summary'],
+    queryFn: () =>
+      apiFetch<{
+        receivedToday: number;
+        deliveredToday: number;
+        awaitingPickup: number;
+        staleOver3Days: number;
+        whatsappFailed: number;
+      }>('/api/portaria/summary'),
+  });
+
   const { data } = useQuery({
     queryKey: ['packages', 'awaiting'],
     queryFn: () =>
-      apiFetch<{ items: Array<{ _id: string; protocol: string; recipientName: string; apartmentSnapshot: { block?: string; number: string } }> }>(
-        '/api/packages?status=AWAITING_PICKUP&limit=5'
-      ),
+      apiFetch<{
+        items: Array<{
+          _id: string;
+          protocol: string;
+          recipientName: string;
+          apartmentSnapshot: { block?: string; number: string };
+        }>;
+      }>('/api/packages?status=AWAITING_PICKUP&limit=5'),
   });
 
   return (
@@ -39,6 +56,29 @@ export default function PortariaHomePage() {
             <p className="text-xs text-[var(--fg-muted)]">Assinatura e comprovante</p>
           </div>
         </Link>
+      </section>
+
+      <section className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <Card className="p-3">
+          <p className="text-[11px] text-[var(--fg-muted)]">Recebidas hoje</p>
+          <p className="text-lg font-bold">{summary.data?.receivedToday ?? 0}</p>
+        </Card>
+        <Card className="p-3">
+          <p className="text-[11px] text-[var(--fg-muted)]">Entregues hoje</p>
+          <p className="text-lg font-bold text-[var(--success)]">{summary.data?.deliveredToday ?? 0}</p>
+        </Card>
+        <Card className="p-3">
+          <p className="text-[11px] text-[var(--fg-muted)]">Aguardando</p>
+          <p className="text-lg font-bold text-[var(--primary)]">{summary.data?.awaitingPickup ?? 0}</p>
+        </Card>
+        <Card className="p-3">
+          <p className="text-[11px] text-[var(--fg-muted)]">Acima de 3 dias</p>
+          <p className="text-lg font-bold text-[var(--warning)]">{summary.data?.staleOver3Days ?? 0}</p>
+        </Card>
+        <Card className="p-3 col-span-2 sm:col-span-1">
+          <p className="text-[11px] text-[var(--fg-muted)]">Falhas WhatsApp</p>
+          <p className="text-lg font-bold text-[var(--error)]">{summary.data?.whatsappFailed ?? 0}</p>
+        </Card>
       </section>
 
       <section className="space-y-3">

@@ -6,6 +6,8 @@ import { PackagePlus, PackageCheck, Clock, User, Moon, Sun, Shield } from 'lucid
 import { type ReactNode } from 'react';
 import { useTheme } from '@/providers/ThemeProvider';
 import { cn } from '@/lib/utils/cn';
+import { useQuery } from '@tanstack/react-query';
+import { apiFetch } from '@/lib/http/client';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Início', icon: Clock },
@@ -17,13 +19,19 @@ const NAV_ITEMS = [
 
 export function PortariaShell({
   children,
-  isAdmin = false,
+  isAdmin: isAdminProp,
 }: {
   children: ReactNode;
   isAdmin?: boolean;
 }) {
   const pathname = usePathname();
   const { resolvedTheme, setTheme } = useTheme();
+  const { data: me } = useQuery({
+    queryKey: ['me'],
+    queryFn: () => apiFetch<{ role: string }>('/api/me'),
+    retry: false,
+  });
+  const isAdmin = isAdminProp ?? me?.role === 'ADMIN';
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--fg)]">

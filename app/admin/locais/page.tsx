@@ -10,7 +10,7 @@ interface StorageLocation {
   _id: string;
   code: string;
   description?: string;
-  status: string;
+  status: 'ACTIVE' | 'INACTIVE';
 }
 
 export default function LocaisPage() {
@@ -45,6 +45,25 @@ export default function LocaisPage() {
     },
   });
 
+  const toggleMutation = useMutation({
+    mutationFn: (l: StorageLocation) =>
+      apiFetch(`/api/storage-locations/${l._id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: l.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['storage-locations'] });
+      toast({ variant: 'success', title: 'Local atualizado' });
+    },
+    onError: (err) => {
+      toast({
+        variant: 'error',
+        title: 'Não foi possível atualizar',
+        description: err instanceof HttpClientError ? err.message : 'Tente novamente.',
+      });
+    },
+  });
+
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Locais Físicos de Armazenamento</h1>
@@ -64,12 +83,17 @@ export default function LocaisPage() {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {data.items.map((l) => (
-            <Card key={l._id} className="flex items-center justify-between">
+            <Card key={l._id} className="flex items-center justify-between gap-2">
               <div>
                 <p className="font-bold">{l.code}</p>
                 {l.description && <p className="text-xs text-[var(--fg-muted)]">{l.description}</p>}
               </div>
-              <Badge variant="success">{l.status}</Badge>
+              <div className="flex items-center gap-2">
+                <Badge variant="success">{l.status}</Badge>
+                <Button size="sm" variant="outline" onClick={() => toggleMutation.mutate(l)}>
+                  {l.status === 'ACTIVE' ? 'Inativar' : 'Ativar'}
+                </Button>
+              </div>
             </Card>
           ))}
         </div>

@@ -75,7 +75,7 @@ export function getEnv(): Env {
 
   const env = parsed.data;
 
-  if (env.NODE_ENV === 'production') {
+  if (env.NODE_ENV === 'production' && process.env.NEXT_PHASE !== 'phase-production-build') {
     if (!env.MONGODB_URI) {
       throw new Error('MONGODB_URI is required in production');
     }

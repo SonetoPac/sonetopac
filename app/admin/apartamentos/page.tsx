@@ -49,6 +49,18 @@ export default function ApartamentosPage() {
     },
   });
 
+  const toggleMutation = useMutation({
+    mutationFn: (apt: Apartment) =>
+      apiFetch(`/api/apartments/${apt._id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: apt.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['apartments'] });
+      toast({ variant: 'success', title: 'Status atualizado' });
+    },
+  });
+
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Apartamentos e Blocos</h1>
@@ -75,16 +87,19 @@ export default function ApartamentosPage() {
       ) : !data?.items.length ? (
         <EmptyState title="Nenhum apartamento encontrado" />
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {data.items.map((apt) => (
-            <Card key={apt._id} className="flex items-center justify-between">
-              <div>
-                <p className="font-bold">
-                  {apt.block ? `${apt.block} - ` : ''}
-                  {apt.number}
-                </p>
+            <Card key={apt._id} className="flex items-center justify-between gap-2">
+              <p className="font-bold">
+                {apt.block ? `${apt.block} - ` : ''}
+                {apt.number}
+              </p>
+              <div className="flex items-center gap-2">
+                <Badge variant={apt.status === 'ACTIVE' ? 'success' : 'neutral'}>{apt.status}</Badge>
+                <Button size="sm" variant="outline" onClick={() => toggleMutation.mutate(apt)}>
+                  {apt.status === 'ACTIVE' ? 'Inativar' : 'Ativar'}
+                </Button>
               </div>
-              <Badge variant={apt.status === 'ACTIVE' ? 'success' : 'neutral'}>{apt.status}</Badge>
             </Card>
           ))}
         </div>

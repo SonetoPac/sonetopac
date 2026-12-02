@@ -376,6 +376,20 @@ const SettingsSchema = new Schema(
 );
 SettingsSchema.index({ condominiumId: 1 }, { unique: true });
 
+// 19. IP Rate Limits (persistent login lockout)
+const IpRateLimitSchema = new Schema(
+  {
+    key: { type: String, required: true },
+    attempts: { type: Number, default: 0 },
+    windowStartedAt: { type: Date, required: true },
+    blockedUntil: { type: Date },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: true, collection: 'ip_rate_limits' }
+);
+IpRateLimitSchema.index({ key: 1 }, { unique: true });
+IpRateLimitSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function getModel(name: string, schema: Schema): Model<any> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -400,3 +414,4 @@ export const WebhookEventModel = getModel('WebhookEvent', WebhookEventSchema);
 export const IdempotencyKeyModel = getModel('IdempotencyKey', IdempotencyKeySchema);
 export const CounterModel = getModel('Counter', CounterSchema);
 export const SettingsModel = getModel('Settings', SettingsSchema);
+export const IpRateLimitModel = getModel('IpRateLimit', IpRateLimitSchema);

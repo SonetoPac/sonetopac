@@ -107,12 +107,12 @@ export async function clearSessionCookie(): Promise<void> {
 }
 
 export async function requireAuth(): Promise<AuthContext> {
-  await connectDB();
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE_NAME)?.value;
   if (!token) {
     throw new AppError('UNAUTHORIZED', 'Autenticação necessária.');
   }
+  await connectDB();
   return validateSessionToken(token);
 }
 

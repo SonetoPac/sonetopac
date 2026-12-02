@@ -1,10 +1,12 @@
 'use client';
 
-import { use } from 'react';
+import { use, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '@/lib/http/client';
-import { Card, Badge, Button } from '@/components/ui';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import QRCode from 'qrcode';
+import { apiFetch, HttpClientError } from '@/lib/http/client';
+import { Card, Badge, Button, Select, Input } from '@/components/ui';
+import { useToast } from '@/providers/ToastProvider';
 
 export default function PacoteDetalhePage({
   params,
@@ -12,6 +14,12 @@ export default function PacoteDetalhePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  const [newLocationId, setNewLocationId] = useState('');
+  const [reason, setReason] = useState('');
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['package', id],
@@ -28,9 +36,71 @@ export default function PacoteDetalhePage({
           receivedByNameSnapshot: string;
           receivedAt: string;
           pickupId?: string;
+          qrToken?: string;
         };
         notification: { status: string; lastErrorMessage?: string } | null;
       }>(`/api/packages/${id}`),
+  });
+
+  const eventsQuery = useQuery({
+    queryKey: ['package-events', id],
+    queryFn: () =>
+      apiFetch<{
+        items: Array<{
+          _id: string;
+          eventType: string;
+          source: string;
+          reason?: string;
+          createdAt: string;
+        }>;
+      }>(`/api/packages/${id}/events`),
+  });
+
+  const locationsQuery = useQuery({
+    queryKey: ['storage-locations'],
+    queryFn: () =>
+      apiFetch<{ items: Array<{ _id: string; code: string }> }>('/api/storage-locations'),
+  });
+
+  useEffect(() => {
+    const token = data?.package?.qrToken;
+    if (!token) return;
+    QRCode.toDataURL(`sonetopac:pkg:${token}`).then(setQrUrl).catch(() => {});
+  }, [data?.package?.qrToken]);
+
+  const relocateMutation = useMutation({
+    mutationFn: () =>
+      apiFetch(`/api/packages/${id}/relocate`, {
+        method: 'POST',
+        body: JSON.stringify({ storageLocationId: newLocationId }),
+      }),
+    onSuccess: () => {
+      setNewLocationId('');
+      qc.invalidateQueries({ queryKey: ['package', id] });
+      qc.invalidateQueries({ queryKey: ['package-events', id] });
+      toast({ variant: 'success', title: 'Encomenda realocada' });
+    },
+  });
+
+  const lifecycleMutation = useMutation({
+    mutationFn: (action: 'incidents' | 'incidents/resolve' | 'return' | 'cancel') =>
+      apiFetch(`/api/packages/${id}/${action}`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }),
+    onSuccess: () => {
+      setReason('');
+      qc.invalidateQueries({ queryKey: ['package', id] });
+      qc.invalidateQueries({ queryKey: ['package-events', id] });
+      toast({ variant: 'success', title: 'Status atualizado' });
+    },
+    onError: (err) => {
+      toast({
+        variant: 'error',
+        title: 'Erro na operação',
+        description: err instanceof HttpClientError ? err.message : 'Tente novamente.',
+      });
+    },
   });
 
   if (isLoading) return <p className="text-sm text-[var(--fg-muted)]">Carregando...</p>;
@@ -59,6 +129,12 @@ export default function PacoteDetalhePage({
         <p>
           <strong>Recebido por:</strong> {pkg.receivedByNameSnapshot}
         </p>
+        {qrUrl && (
+          <div className="pt-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={qrUrl} alt="QR Code interno" className="w-24 h-24 rounded-lg border" />
+          </div>
+        )}
       </Card>
 
       <Card className="space-y-2 text-sm">
@@ -79,12 +155,84 @@ export default function PacoteDetalhePage({
       </div>
 
       {pkg.status === 'AWAITING_PICKUP' && (
-        <Link href={`/retirar?packageId=${pkg._id}`} className="block">
-          <Button className="w-full" size="lg">
-            Registrar retirada
-          </Button>
-        </Link>
+        <>
+          <Card className="space-y-2">
+            <p className="text-sm font-semibold">Realocar posição física</p>
+            <div className="flex gap-2">
+              <Select value={newLocationId} onChange={(e) => setNewLocationId(e.target.value)}>
+                <option value="">Selecione novo local</option>
+                {locationsQuery.data?.items.map((l) => (
+                  <option key={l._id} value={l._id}>
+                    {l.code}
+                  </option>
+                ))}
+              </Select>
+              <Button
+                variant="outline"
+                disabled={!newLocationId || relocateMutation.isPending}
+                onClick={() => relocateMutation.mutate()}
+              >
+                Realocar
+              </Button>
+            </div>
+          </Card>
+
+          <Link href={`/retirar?packageId=${pkg._id}`} className="block">
+            <Button className="w-full" size="lg">
+              Registrar retirada
+            </Button>
+          </Link>
+        </>
       )}
+
+      {pkg.status !== 'DELIVERED' && pkg.status !== 'RETURNED' && pkg.status !== 'CANCELLED' && (
+        <Card className="space-y-3">
+          <p className="text-sm font-semibold">Ocorrências, Devolução ou Cancelamento</p>
+          <Input
+            placeholder="Motivo obrigatório (mín. 3 caracteres)"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-2">
+            {pkg.status !== 'INCIDENT' ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={reason.trim().length < 3}
+                onClick={() => lifecycleMutation.mutate('incidents')}
+              >
+                Registrar ocorrência
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={reason.trim().length < 3}
+                onClick={() => lifecycleMutation.mutate('incidents/resolve')}
+              >
+                Resolver ocorrência
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={reason.trim().length < 3}
+              onClick={() => lifecycleMutation.mutate('return')}
+            >
+              Devolver
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={reason.trim().length < 3}
+              onClick={() => lifecycleMutation.mutate('cancel')}
+            >
+              Cancelar (Admin)
+            </Button>
+          </div>
+        </Card>
+      )}
+
       {pkg.pickupId && (
         <Link href={`/comprovantes/${pkg.pickupId}`} className="block">
           <Button variant="outline" className="w-full">
@@ -92,6 +240,21 @@ export default function PacoteDetalhePage({
           </Button>
         </Link>
       )}
+
+      <Card className="space-y-2">
+        <p className="text-sm font-semibold">Linha do Tempo</p>
+        <div className="space-y-2">
+          {eventsQuery.data?.items.map((ev) => (
+            <div key={ev._id} className="text-xs border-l-2 border-[var(--primary)] pl-3 py-1">
+              <p className="font-semibold">{ev.eventType}</p>
+              {ev.reason && <p className="text-[var(--fg-muted)]">Motivo: {ev.reason}</p>}
+              <p className="text-[var(--fg-muted)]">
+                {new Date(ev.createdAt).toLocaleString('pt-BR')} • {ev.source}
+              </p>
+            </div>
+          ))}
+        </div>
+      </Card>
     </div>
   );
 }

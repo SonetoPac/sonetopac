@@ -1,0 +1,16 @@
+{
+  "crons": [
+    {
+      "path": "/api/internal/cron/reconcile",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/internal/cron/reminders",
+      "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/internal/cron/cleanup-media",
+      "schedule": "0 3 * * *"
+    }
+  ]
+}
