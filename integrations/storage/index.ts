@@ -1,11 +1,13 @@
 import { getEnv } from '@/lib/env';
 import type { StorageAdapter } from '@/integrations/storage/port';
 import { LocalStorageAdapter } from '@/integrations/storage/local.adapter';
+import { GridFSStorageAdapter } from '@/integrations/storage/gridfs.adapter';
 import { MemoryStorageAdapter } from '@/integrations/storage/memory.adapter';
 import { S3StorageAdapter } from '@/integrations/storage/s3.adapter';
 
 let memoryInstance: MemoryStorageAdapter | null = null;
 let localInstance: LocalStorageAdapter | null = null;
+let gridfsInstance: GridFSStorageAdapter | null = null;
 let s3Instance: S3StorageAdapter | null = null;
 
 export function getStorageAdapter(): StorageAdapter {
@@ -17,6 +19,10 @@ export function getStorageAdapter(): StorageAdapter {
   if (env.STORAGE_PROVIDER === 's3') {
     if (!s3Instance) s3Instance = new S3StorageAdapter();
     return s3Instance;
+  }
+  if (env.STORAGE_PROVIDER === 'gridfs' || (Boolean(process.env.VERCEL) && env.STORAGE_PROVIDER === 'local')) {
+    if (!gridfsInstance) gridfsInstance = new GridFSStorageAdapter();
+    return gridfsInstance;
   }
   if (!localInstance) localInstance = new LocalStorageAdapter();
   return localInstance;

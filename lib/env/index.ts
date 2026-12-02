@@ -41,7 +41,7 @@ const envSchema = z.object({
   WHATSAPP_TEST_RECIPIENT: z.string().optional(),
 
   // Storage
-  STORAGE_PROVIDER: z.enum(['local', 's3', 'memory']).default('local'),
+  STORAGE_PROVIDER: z.enum(['local', 'gridfs', 's3', 'memory']).default('local'),
   STORAGE_BUCKET: z.string().optional(),
   STORAGE_REGION: z.string().default('us-east-1'),
   STORAGE_ENDPOINT: z.string().optional(),

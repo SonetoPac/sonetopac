@@ -6,8 +6,8 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, '.'),
-      'server-only': path.resolve(__dirname, 'tests/setup/server-only-mock.ts'),
+      '@': path.resolve(import.meta.dirname, '.'),
+      'server-only': path.resolve(import.meta.dirname, 'tests/setup/server-only-mock.ts'),
     },
   },
   test: {
