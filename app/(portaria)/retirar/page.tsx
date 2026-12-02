@@ -6,7 +6,17 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import SignaturePad from 'signature_pad';
 import { Eraser, CheckCircle2 } from 'lucide-react';
 import { apiFetch, HttpClientError } from '@/lib/http/client';
-import { Button, Card, Input, Select } from '@/components/ui';
+import { uploadWithProgress } from '@/lib/http/upload';
+import {
+  Button,
+  Card,
+  CardListSkeleton,
+  EmptyState,
+  ErrorState,
+  Input,
+  ProgressBar,
+  Select,
+} from '@/components/ui';
 import { useToast } from '@/providers/ToastProvider';
 import { useConnectivity } from '@/providers/OfflineProvider';
 
@@ -31,6 +41,7 @@ export default function RetirarPage() {
   const [authorizationEvidence, setAuthorizationEvidence] = useState('');
   const [signatureMode, setSignatureMode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadStage, setUploadStage] = useState<{ percent: number; label: string } | null>(null);
   const { isOffline } = useConnectivity();
   const [idempotencyKey] = useState(() => crypto.randomUUID());
 
@@ -62,11 +73,15 @@ export default function RetirarPage() {
     };
   }, [signatureMode]);
 
-  const { data } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['packages', 'awaiting-pickup'],
     queryFn: () =>
       apiFetch<{ items: PackageItem[] }>('/api/packages?status=AWAITING_PICKUP&limit=50'),
   });
+
+  const selectedAptId = selectedIds.length
+    ? data?.items.find((p) => p._id === selectedIds[0])?.apartmentId
+    : undefined;
 
   function togglePackage(id: string) {
     setSelectedIds((prev) =>
@@ -89,6 +104,7 @@ export default function RetirarPage() {
     }
 
     setSubmitting(true);
+    setUploadStage({ percent: 20, label: 'Preparando assinatura...' });
     try {
       const dataUrl = padRef.current.toDataURL('image/png');
       const blob = await (await fetch(dataUrl)).blob();
@@ -106,18 +122,17 @@ export default function RetirarPage() {
         }),
       });
 
-      const putRes = await fetch(auth.uploadUrl, {
-        method: 'PUT',
-        headers: auth.headers,
-        body: blob,
+      await uploadWithProgress(auth.uploadUrl, blob, auth.headers, (pct) => {
+        setUploadStage({ percent: 25 + Math.round(pct * 0.5), label: 'Enviando assinatura...' });
       });
-      if (!putRes.ok) throw new Error('Falha no upload da assinatura');
 
+      setUploadStage({ percent: 85, label: 'Verificando assinatura...' });
       await apiFetch('/api/uploads/complete', {
         method: 'POST',
         body: JSON.stringify({ assetId: auth.assetId }),
       });
 
+      setUploadStage({ percent: 95, label: 'Confirmando entrega...' });
       const pickup = await apiFetch<{ id: string; protocol: string }>('/api/pickups', {
         method: 'POST',
         idempotencyKey,
@@ -131,6 +146,7 @@ export default function RetirarPage() {
       });
 
       qc.invalidateQueries({ queryKey: ['packages'] });
+      qc.invalidateQueries({ queryKey: ['portaria', 'summary'] });
       toast({ variant: 'success', title: `Retirada confirmada: ${pickup.protocol}` });
       router.push(`/comprovantes/${pickup.id}`);
     } catch (err) {
@@ -141,6 +157,7 @@ export default function RetirarPage() {
       });
     } finally {
       setSubmitting(false);
+      setUploadStage(null);
     }
   }
 
@@ -169,21 +186,26 @@ export default function RetirarPage() {
             ref={canvasRef}
             className="w-full h-56 border-2 border-dashed border-[var(--border)] rounded-xl bg-white touch-none"
           />
+          {uploadStage && (
+            <ProgressBar value={uploadStage.percent} label={uploadStage.label} />
+          )}
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => padRef.current?.clear()}>
+            <Button variant="outline" onClick={() => padRef.current?.clear()} disabled={submitting}>
               <Eraser className="h-4 w-4" />
               Limpar
             </Button>
-            <Button variant="ghost" onClick={() => setSignatureMode(false)}>
+            <Button variant="ghost" onClick={() => setSignatureMode(false)} disabled={submitting}>
               Voltar
             </Button>
             <Button
               className="flex-1"
               onClick={handleConfirmPickup}
-              disabled={submitting || isOffline}
+              loading={submitting}
+              loadingText="Confirmando..."
+              disabled={isOffline}
             >
               <CheckCircle2 className="h-4 w-4" />
-              {submitting ? 'Confirmando...' : 'Confirmar entrega'}
+              Confirmar entrega
             </Button>
           </div>
         </Card>
@@ -202,35 +224,56 @@ export default function RetirarPage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <div className="space-y-2 max-h-64 overflow-y-auto">
-          {(data?.items ?? [])
-            .filter(
-              (pkg) =>
-                !search.trim() ||
-                pkg.protocol.toLowerCase().includes(search.toLowerCase()) ||
-                pkg.recipientName.toLowerCase().includes(search.toLowerCase()) ||
-                pkg.apartmentSnapshot.number.toLowerCase().includes(search.toLowerCase())
-            )
-            .map((pkg) => (
-            <label
-              key={pkg._id}
-              className="flex items-center gap-3 p-2 rounded-xl border border-[var(--border)] cursor-pointer min-h-[44px]"
-            >
-              <input
-                type="checkbox"
-                checked={selectedIds.includes(pkg._id)}
-                onChange={() => togglePackage(pkg._id)}
-              />
-              <div className="text-sm">
-                <p className="font-semibold">
-                  {pkg.apartmentSnapshot.block ? `${pkg.apartmentSnapshot.block} - ` : ''}
-                  {pkg.apartmentSnapshot.number} • {pkg.recipientName}
-                </p>
-                <p className="text-xs text-[var(--fg-muted)]">{pkg.protocol}</p>
-              </div>
-            </label>
-          ))}
-        </div>
+        {selectedAptId && (
+          <p className="text-xs text-[var(--fg-muted)]">
+            Retirada em lote permitida apenas para a mesma unidade.
+          </p>
+        )}
+        {isLoading ? (
+          <CardListSkeleton count={3} />
+        ) : isError ? (
+          <ErrorState onRetry={() => refetch()} />
+        ) : !data?.items.length ? (
+          <EmptyState title="Nenhuma encomenda aguardando retirada" />
+        ) : (
+          <div className="space-y-2 max-h-64 overflow-y-auto">
+            {data.items
+              .filter(
+                (pkg) =>
+                  !search.trim() ||
+                  pkg.protocol.toLowerCase().includes(search.toLowerCase()) ||
+                  pkg.recipientName.toLowerCase().includes(search.toLowerCase()) ||
+                  pkg.apartmentSnapshot.number.toLowerCase().includes(search.toLowerCase())
+              )
+              .map((pkg) => {
+                const disabledOtherUnit = Boolean(
+                  selectedAptId && pkg.apartmentId !== selectedAptId
+                );
+                return (
+                  <label
+                    key={pkg._id}
+                    className={`flex items-center gap-3 p-2 rounded-xl border border-[var(--border)] min-h-[44px] ${
+                      disabledOtherUnit ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(pkg._id)}
+                      disabled={disabledOtherUnit}
+                      onChange={() => togglePackage(pkg._id)}
+                    />
+                    <div className="text-sm">
+                      <p className="font-semibold">
+                        {pkg.apartmentSnapshot.block ? `${pkg.apartmentSnapshot.block} - ` : ''}
+                        {pkg.apartmentSnapshot.number} • {pkg.recipientName}
+                      </p>
+                      <p className="text-xs text-[var(--fg-muted)]">{pkg.protocol}</p>
+                    </div>
+                  </label>
+                );
+              })}
+          </div>
+        )}
       </Card>
 
       <Card className="space-y-3">

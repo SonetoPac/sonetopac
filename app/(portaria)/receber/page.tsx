@@ -1,11 +1,20 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, ImagePlus, Trash2 } from 'lucide-react';
+import { Camera, CheckCircle2, ImagePlus, Trash2 } from 'lucide-react';
 import { apiFetch, HttpClientError } from '@/lib/http/client';
-import { Button, Card, Input, Select, Textarea } from '@/components/ui';
+import { uploadWithProgress } from '@/lib/http/upload';
+import {
+  Button,
+  Card,
+  ErrorState,
+  Input,
+  ProgressBar,
+  Select,
+  Textarea,
+} from '@/components/ui';
 import { BarcodeScanner } from '@/components/shared/BarcodeScanner';
 import { saveDraft } from '@/lib/offline/drafts';
 import { useToast } from '@/providers/ToastProvider';
@@ -27,7 +36,6 @@ interface StorageLocation {
 }
 
 export default function ReceberPage() {
-  const router = useRouter();
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -43,9 +51,10 @@ export default function ReceberPage() {
   const [notes, setNotes] = useState('');
   const [photoIds, setPhotoIds] = useState<string[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
-  const [uploading, setUploading] = useState(false);
+  const [uploadStage, setUploadStage] = useState<{ percent: number; label: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [createdPkg, setCreatedPkg] = useState<{ id: string; protocol: string } | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
 
   const { data: me } = useQuery({
     queryKey: ['me'],
@@ -98,10 +107,11 @@ export default function ReceberPage() {
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    setUploading(true);
+    setUploadStage({ percent: 15, label: 'Comprimindo imagem...' });
     try {
       const compressed = await compressImage(file);
-      const mimeType = 'image/jpeg';
+      setUploadStage({ percent: 30, label: 'Autorizando envio...' });
+
       const auth = await apiFetch<{
         assetId: string;
         uploadUrl: string;
@@ -110,26 +120,26 @@ export default function ReceberPage() {
         method: 'POST',
         body: JSON.stringify({
           purpose: 'PACKAGE_PHOTO',
-          mimeType,
+          mimeType: 'image/jpeg',
           bytes: compressed.size,
         }),
       });
 
-      const putRes = await fetch(auth.uploadUrl, {
-        method: 'PUT',
-        headers: auth.headers,
-        body: compressed,
+      await uploadWithProgress(auth.uploadUrl, compressed, auth.headers, (pct) => {
+        const mapped = 30 + Math.round(pct * 0.55);
+        setUploadStage({ percent: mapped, label: 'Enviando foto...' });
       });
-      if (!putRes.ok) throw new Error('Falha no upload da foto');
 
+      setUploadStage({ percent: 95, label: 'Verificando integridade...' });
       await apiFetch('/api/uploads/complete', {
         method: 'POST',
         body: JSON.stringify({ assetId: auth.assetId }),
       });
 
+      setUploadStage({ percent: 100, label: 'Foto pronta!' });
       setPhotoIds((prev) => [...prev, auth.assetId]);
       setPreviews((prev) => [...prev, URL.createObjectURL(compressed)]);
-      toast({ variant: 'success', title: 'Foto comprimida, verificada e anexada' });
+      toast({ variant: 'success', title: 'Foto verificada e anexada' });
     } catch (err) {
       toast({
         variant: 'error',
@@ -137,7 +147,7 @@ export default function ReceberPage() {
         description: err instanceof HttpClientError ? err.message : 'Tente novamente.',
       });
     } finally {
-      setUploading(false);
+      setTimeout(() => setUploadStage(null), 600);
     }
   }
 
@@ -183,11 +193,9 @@ export default function ReceberPage() {
         }),
       });
       qc.invalidateQueries({ queryKey: ['packages'] });
-      toast({
-        variant: 'success',
-        title: `Encomenda registrada: ${created.protocol}`,
-      });
-      router.push(`/pacotes/${created.id}`);
+      qc.invalidateQueries({ queryKey: ['portaria', 'summary'] });
+      toast({ variant: 'success', title: `Encomenda registrada: ${created.protocol}` });
+      setCreatedPkg(created);
     } catch (err) {
       toast({
         variant: 'error',
@@ -199,194 +207,259 @@ export default function ReceberPage() {
     }
   }
 
+  function resetForm() {
+    setCreatedPkg(null);
+    setApartmentId('');
+    setResidentId('');
+    setRecipientName('');
+    setStorageLocationId('');
+    setCarrier('');
+    setTrackingCode('');
+    setNotes('');
+    setPhotoIds([]);
+    setPreviews([]);
+    setIdempotencyKey(crypto.randomUUID());
+  }
+
+  if (createdPkg) {
+    return (
+      <Card className="text-center space-y-4 py-8">
+        <CheckCircle2 className="h-12 w-12 text-[var(--success)] mx-auto" />
+        <div>
+          <p className="text-xs text-[var(--fg-muted)]">Encomenda registrada com sucesso</p>
+          <h1 className="text-2xl font-bold text-[var(--primary)] mt-1">{createdPkg.protocol}</h1>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
+          <Button size="lg" onClick={resetForm}>
+            Registrar outra encomenda
+          </Button>
+          <Link href={`/pacotes/${createdPkg.id}`}>
+            <Button size="lg" variant="outline" className="w-full">
+              Ver detalhes / Imprimir QR
+            </Button>
+          </Link>
+        </div>
+      </Card>
+    );
+  }
+
+  const missingHints: string[] = [];
+  if (!apartmentId) missingHints.push('apartamento');
+  if (!recipientName.trim()) missingHints.push('destinatário');
+  if (photoIds.length === 0) missingHints.push('ao menos 1 foto');
+
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">Nova Encomenda</h1>
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <Card className="space-y-3">
-          <div className="space-y-1">
-            <label className="text-sm font-medium">Apartamento *</label>
-            <Input
-              placeholder="Filtrar bloco ou número..."
-              value={aptSearch}
-              onChange={(e) => setAptSearch(e.target.value)}
-            />
-            <Select
-              value={apartmentId}
-              onChange={(e) => {
-                setApartmentId(e.target.value);
-                setResidentId('');
-              }}
-              required
-            >
-              <option value="">Selecione o apartamento</option>
-              {(apts.data?.items ?? [])
-                .filter(
-                  (a) =>
-                    !aptSearch.trim() ||
-                    `${a.block} ${a.number}`.toLowerCase().includes(aptSearch.toLowerCase())
-                )
-                .map((a) => (
-                  <option key={a._id} value={a._id}>
-                    {a.block ? `${a.block} - ` : ''}
-                    {a.number}
-                  </option>
-                ))}
-            </Select>
-          </div>
-
-          {apartmentId && residents.data?.items.length ? (
+      {apts.isError ? (
+        <ErrorState title="Erro ao carregar apartamentos" onRetry={() => apts.refetch()} />
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <Card className="space-y-3">
             <div className="space-y-1">
-              <label className="text-sm font-medium">Morador cadastrado (opcional)</label>
+              <label className="text-sm font-medium">Apartamento *</label>
+              <Input
+                placeholder="Filtrar bloco ou número..."
+                value={aptSearch}
+                onChange={(e) => setAptSearch(e.target.value)}
+              />
               <Select
-                value={residentId}
+                value={apartmentId}
                 onChange={(e) => {
-                  const id = e.target.value;
-                  setResidentId(id);
-                  const found = residents.data?.items.find((r) => r._id === id);
-                  if (found) setRecipientName(found.name);
+                  setApartmentId(e.target.value);
+                  setResidentId('');
                 }}
+                required
               >
-                <option value="">Destinatário avulso (digitar abaixo)</option>
-                {residents.data.items.map((r) => (
-                  <option key={r._id} value={r._id}>
-                    {r.name}
+                <option value="">Selecione o apartamento</option>
+                {(apts.data?.items ?? [])
+                  .filter(
+                    (a) =>
+                      !aptSearch.trim() ||
+                      `${a.block} ${a.number}`.toLowerCase().includes(aptSearch.toLowerCase())
+                  )
+                  .map((a) => (
+                    <option key={a._id} value={a._id}>
+                      {a.block ? `${a.block} - ` : ''}
+                      {a.number}
+                    </option>
+                  ))}
+              </Select>
+            </div>
+
+            {apartmentId && residents.data?.items.length ? (
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Moradores da unidade (toque rápido)</label>
+                <div className="flex flex-wrap gap-2">
+                  {residents.data.items.map((r) => (
+                    <button
+                      key={r._id}
+                      type="button"
+                      onClick={() => {
+                        setResidentId(r._id);
+                        setRecipientName(r.name);
+                      }}
+                      className={`min-h-[36px] px-3 rounded-full text-xs font-semibold border transition-colors ${
+                        residentId === r._id
+                          ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
+                          : 'bg-[var(--surface-muted)] text-[var(--fg)] border-[var(--border)]'
+                      }`}
+                    >
+                      {r.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="space-y-1">
+              <label className="text-sm font-medium">Nome do destinatário *</label>
+              <Input
+                value={recipientName}
+                onChange={(e) => {
+                  setRecipientName(e.target.value);
+                  if (residentId) setResidentId('');
+                }}
+                placeholder="Nome na etiqueta"
+                required
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-sm font-medium">Local físico de armazenamento</label>
+              <Select
+                value={storageLocationId}
+                onChange={(e) => setStorageLocationId(e.target.value)}
+              >
+                <option value="">Sem localização definida</option>
+                {locations.data?.items.map((l) => (
+                  <option key={l._id} value={l._id}>
+                    {l.code}
                   </option>
                 ))}
               </Select>
             </div>
-          ) : null}
+          </Card>
 
-          <div className="space-y-1">
-            <label className="text-sm font-medium">Nome do destinatário *</label>
-            <Input
-              value={recipientName}
-              onChange={(e) => setRecipientName(e.target.value)}
-              placeholder="Nome na etiqueta"
-              required
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-sm font-medium">Local físico de armazenamento</label>
-            <Select
-              value={storageLocationId}
-              onChange={(e) => setStorageLocationId(e.target.value)}
-            >
-              <option value="">Sem localização definida</option>
-              {locations.data?.items.map((l) => (
-                <option key={l._id} value={l._id}>
-                  {l.code}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </Card>
-
-        <Card className="space-y-3">
-          <p className="text-sm font-semibold">Foto da encomenda *</p>
-          <div className="flex flex-wrap gap-2">
-            <label className="min-h-[44px] px-4 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] inline-flex items-center gap-2 text-sm font-medium cursor-pointer">
-              <Camera className="h-4 w-4" />
-              {uploading ? 'Enviando...' : 'Câmera'}
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                capture="environment"
-                className="hidden"
-                onChange={handleFileChange}
-                disabled={uploading}
-              />
-            </label>
-            <label className="min-h-[44px] px-4 rounded-xl border border-[var(--border)] inline-flex items-center gap-2 text-sm font-medium cursor-pointer">
-              <ImagePlus className="h-4 w-4" />
-              Galeria
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={handleFileChange}
-                disabled={uploading}
-              />
-            </label>
-          </div>
-          {previews.length > 0 && (
-            <div className="grid grid-cols-3 gap-2">
-              {previews.map((src, i) => (
-                <div key={i} className="relative rounded-xl overflow-hidden border border-[var(--border)]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={src} alt={`Prévia ${i + 1}`} className="h-24 w-full object-cover" />
-                  <button
-                    type="button"
-                    aria-label="Remover foto"
-                    onClick={() => {
-                      setPreviews((p) => p.filter((_, idx) => idx !== i));
-                      setPhotoIds((p) => p.filter((_, idx) => idx !== i));
-                    }}
-                    className="absolute top-1 right-1 bg-black/70 text-white rounded-full p-1"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
-                </div>
-              ))}
+          <Card className="space-y-3">
+            <p className="text-sm font-semibold">Foto da encomenda *</p>
+            <div className="flex flex-wrap gap-2">
+              <label className="min-h-[44px] px-4 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] inline-flex items-center gap-2 text-sm font-medium cursor-pointer">
+                <Camera className="h-4 w-4" />
+                {uploadStage ? 'Processando...' : 'Câmera'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  capture="environment"
+                  className="hidden"
+                  onChange={handleFileChange}
+                  disabled={Boolean(uploadStage)}
+                />
+              </label>
+              <label className="min-h-[44px] px-4 rounded-xl border border-[var(--border)] inline-flex items-center gap-2 text-sm font-medium cursor-pointer">
+                <ImagePlus className="h-4 w-4" />
+                Galeria
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={handleFileChange}
+                  disabled={Boolean(uploadStage)}
+                />
+              </label>
             </div>
-          )}
-        </Card>
 
-        <Card className="space-y-3">
-          <BarcodeScanner
-            onDetected={(code) => {
-              setTrackingCode(code);
-              const detected = detectCarrier(code);
-              if (detected && !carrier) setCarrier(detected);
-              toast({ variant: 'info', title: `Código lido: ${code}` });
-            }}
-          />
-          <Input
-            placeholder="Transportadora (opcional)"
-            value={carrier}
-            onChange={(e) => setCarrier(e.target.value)}
-          />
-          <Input
-            placeholder="Código de rastreamento (opcional)"
-            value={trackingCode}
-            onChange={(e) => setTrackingCode(e.target.value)}
-          />
-          <div className="grid grid-cols-2 gap-2">
-            <Select value={packageType} onChange={(e) => setPackageType(e.target.value)}>
-              <option value="Caixa">Caixa</option>
-              <option value="Envelope">Envelope</option>
-              <option value="Mercado">Mercado</option>
-              <option value="Outro">Outro</option>
-            </Select>
-            <Select value={packageCondition} onChange={(e) => setPackageCondition(e.target.value)}>
-              <option value="Íntegra">Íntegra</option>
-              <option value="Amassada">Amassada</option>
-              <option value="Violada">Violada</option>
-              <option value="Molhada">Molhada</option>
-            </Select>
+            {uploadStage && (
+              <ProgressBar value={uploadStage.percent} label={uploadStage.label} />
+            )}
+
+            {previews.length > 0 && (
+              <div className="grid grid-cols-3 gap-2">
+                {previews.map((src, i) => (
+                  <div key={i} className="relative rounded-xl overflow-hidden border border-[var(--border)]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={src} alt={`Prévia ${i + 1}`} className="h-24 w-full object-cover" />
+                    <button
+                      type="button"
+                      aria-label="Remover foto"
+                      onClick={() => {
+                        setPreviews((p) => p.filter((_, idx) => idx !== i));
+                        setPhotoIds((p) => p.filter((_, idx) => idx !== i));
+                      }}
+                      className="absolute top-1 right-1 bg-black/70 text-white rounded-full p-1"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card className="space-y-3">
+            <BarcodeScanner
+              onDetected={(code) => {
+                setTrackingCode(code);
+                const detected = detectCarrier(code);
+                if (detected && !carrier) setCarrier(detected);
+                toast({ variant: 'info', title: `Código lido: ${code}` });
+              }}
+            />
+            <Input
+              placeholder="Transportadora (opcional)"
+              value={carrier}
+              onChange={(e) => setCarrier(e.target.value)}
+            />
+            <Input
+              placeholder="Código de rastreamento (opcional)"
+              value={trackingCode}
+              onChange={(e) => setTrackingCode(e.target.value)}
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <Select value={packageType} onChange={(e) => setPackageType(e.target.value)}>
+                <option value="Caixa">Caixa</option>
+                <option value="Envelope">Envelope</option>
+                <option value="Mercado">Mercado</option>
+                <option value="Outro">Outro</option>
+              </Select>
+              <Select value={packageCondition} onChange={(e) => setPackageCondition(e.target.value)}>
+                <option value="Íntegra">Íntegra</option>
+                <option value="Amassada">Amassada</option>
+                <option value="Violada">Violada</option>
+                <option value="Molhada">Molhada</option>
+              </Select>
+            </div>
+            <Textarea
+              placeholder="Observações ou avaria (opcional)"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+          </Card>
+
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={handleSaveDraft}>
+                Salvar rascunho
+              </Button>
+              <Button
+                type="submit"
+                size="lg"
+                className="flex-1"
+                loading={submitting}
+                loadingText="Registrando..."
+                disabled={Boolean(uploadStage) || missingHints.length > 0}
+              >
+                Confirmar recebimento
+              </Button>
+            </div>
+            {missingHints.length > 0 && (
+              <p className="text-xs text-[var(--fg-muted)] text-center">
+                Falta informar: {missingHints.join(', ')}.
+              </p>
+            )}
           </div>
-          <Textarea
-            placeholder="Observações ou avaria (opcional)"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-        </Card>
-
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" onClick={handleSaveDraft}>
-            Salvar rascunho
-          </Button>
-          <Button
-            type="submit"
-            size="lg"
-            className="flex-1"
-            disabled={submitting || uploading || photoIds.length === 0}
-          >
-            {submitting ? 'Registrando...' : 'Confirmar recebimento'}
-          </Button>
-        </div>
-      </form>
+        </form>
+      )}
     </div>
   );
 }
