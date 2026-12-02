@@ -36,9 +36,28 @@ export default function NotificacoesAdminPage() {
     },
   });
 
+  const processMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ claimed: number; completed: number; failed: number }>('/api/notifications/process', {
+        method: 'POST',
+      }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      toast({
+        variant: 'success',
+        title: `Fila processada: ${res.completed} enviadas, ${res.failed} falhas`,
+      });
+    },
+  });
+
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold">Notificações WhatsApp</h1>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold">Notificações WhatsApp</h1>
+        <Button size="sm" onClick={() => processMutation.mutate()} disabled={processMutation.isPending}>
+          {processMutation.isPending ? 'Processando...' : 'Processar fila agora'}
+        </Button>
+      </div>
       {!data?.items.length ? (
         <EmptyState title="Nenhuma notificação registrada" />
       ) : (

@@ -1,6 +1,7 @@
 import 'server-only';
 import mongoose from 'mongoose';
 import { getEnv } from '@/lib/env';
+import { AppError } from '@/lib/errors';
 
 interface MongooseCache {
   conn: typeof mongoose | null;
@@ -23,7 +24,10 @@ export async function connectDB(): Promise<typeof mongoose> {
     const env = getEnv();
     const uri = env.MONGODB_URI;
     if (!uri) {
-      throw new Error('MONGODB_URI is not configured');
+      throw new AppError(
+        'SERVICE_UNAVAILABLE',
+        'Banco de dados não configurado (MONGODB_URI ausente).'
+      );
     }
 
     cached.promise = mongoose.connect(uri, {
@@ -35,6 +39,15 @@ export async function connectDB(): Promise<typeof mongoose> {
     });
   }
 
-  cached.conn = await cached.promise;
-  return cached.conn;
+  try {
+    cached.conn = await cached.promise;
+    return cached.conn;
+  } catch {
+    cached.promise = null;
+    cached.conn = null;
+    throw new AppError(
+      'SERVICE_UNAVAILABLE',
+      'Banco de dados indisponível. Verifique MONGODB_URI e acesso de rede no Atlas.'
+    );
+  }
 }

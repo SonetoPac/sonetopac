@@ -10,6 +10,7 @@ export interface PackageDraft {
   apartmentId: string;
   recipientName: string;
   notes?: string;
+  photoDataUrl?: string;
   createdAt: number;
   expiresAt: number;
 }
@@ -66,4 +67,9 @@ export async function clearUserDrafts(userId: string): Promise<void> {
       await db.delete(STORE_NAME, d.id);
     }
   }
+}
+
+export async function deleteDraft(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete(STORE_NAME, id);
 }

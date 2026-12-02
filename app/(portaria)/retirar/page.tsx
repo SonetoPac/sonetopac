@@ -6,8 +6,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import SignaturePad from 'signature_pad';
 import { Eraser, CheckCircle2 } from 'lucide-react';
 import { apiFetch, HttpClientError } from '@/lib/http/client';
-import { Button, Card, Input, Select, OfflineBanner } from '@/components/ui';
+import { Button, Card, Input, Select } from '@/components/ui';
 import { useToast } from '@/providers/ToastProvider';
+import { useConnectivity } from '@/providers/OfflineProvider';
 
 interface PackageItem {
   _id: string;
@@ -30,24 +31,11 @@ export default function RetirarPage() {
   const [authorizationEvidence, setAuthorizationEvidence] = useState('');
   const [signatureMode, setSignatureMode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [isOffline, setIsOffline] = useState(() =>
-    typeof navigator !== 'undefined' ? !navigator.onLine : false
-  );
+  const { isOffline } = useConnectivity();
   const [idempotencyKey] = useState(() => crypto.randomUUID());
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const padRef = useRef<SignaturePad | null>(null);
-
-  useEffect(() => {
-    const onOnline = () => setIsOffline(false);
-    const onOffline = () => setIsOffline(true);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
-  }, []);
 
   useEffect(() => {
     if (!signatureMode || !canvasRef.current) return;
@@ -160,7 +148,6 @@ export default function RetirarPage() {
     const selectedPackages = (data?.items ?? []).filter((p) => selectedIds.includes(p._id));
     return (
       <div className="space-y-4">
-        <OfflineBanner isOffline={isOffline} />
         <Card className="space-y-3">
           <h1 className="text-lg font-bold text-[var(--primary)]">Modo Assinatura</h1>
           <p className="text-xs text-[var(--fg-muted)]">
@@ -206,7 +193,6 @@ export default function RetirarPage() {
 
   return (
     <div className="space-y-4">
-      <OfflineBanner isOffline={isOffline} />
       <h1 className="text-xl font-bold">Registrar Retirada</h1>
 
       <Card className="space-y-2">

@@ -1,9 +1,5 @@
 import crypto from 'node:crypto';
-import type {
-  SendPackageNotificationInput,
-  WhatsAppAdapter,
-  WhatsAppSendOutcome,
-} from '@/integrations/whatsapp/port';
+import type { WhatsAppAdapter, WhatsAppSendOutcome } from '@/integrations/whatsapp/port';
 
 export class WhatsAppSimulatorAdapter implements WhatsAppAdapter {
   private nextOutcome: WhatsAppSendOutcome | null = null;

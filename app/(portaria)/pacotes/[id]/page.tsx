@@ -130,9 +130,12 @@ export default function PacoteDetalhePage({
           <strong>Recebido por:</strong> {pkg.receivedByNameSnapshot}
         </p>
         {qrUrl && (
-          <div className="pt-2">
+          <div className="pt-2 flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={qrUrl} alt="QR Code interno" className="w-24 h-24 rounded-lg border" />
+            <Button size="sm" variant="outline" onClick={() => window.print()}>
+              Imprimir etiqueta QR
+            </Button>
           </div>
         )}
       </Card>

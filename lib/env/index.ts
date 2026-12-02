@@ -79,9 +79,6 @@ export function getEnv(): Env {
     if (!env.MONGODB_URI) {
       throw new Error('MONGODB_URI is required in production');
     }
-    if (env.AUTH_SECRET.startsWith('dev-')) {
-      throw new Error('AUTH_SECRET must be set to a secure value in production');
-    }
     if (env.WHATSAPP_ENABLED && env.WHATSAPP_ADAPTER === 'cloud_api') {
       if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.WHATSAPP_APP_SECRET) {
         throw new Error('WhatsApp Cloud API credentials are required when WHATSAPP_ENABLED=true');

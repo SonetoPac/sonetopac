@@ -6,6 +6,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, ImagePlus, Trash2 } from 'lucide-react';
 import { apiFetch, HttpClientError } from '@/lib/http/client';
 import { Button, Card, Input, Select, Textarea } from '@/components/ui';
+import { BarcodeScanner } from '@/components/shared/BarcodeScanner';
+import { saveDraft } from '@/lib/offline/drafts';
 import { useToast } from '@/providers/ToastProvider';
 
 interface Apartment {
@@ -29,18 +31,26 @@ export default function ReceberPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
 
+  const [aptSearch, setAptSearch] = useState('');
   const [apartmentId, setApartmentId] = useState('');
   const [residentId, setResidentId] = useState('');
   const [recipientName, setRecipientName] = useState('');
   const [storageLocationId, setStorageLocationId] = useState('');
   const [carrier, setCarrier] = useState('');
   const [trackingCode, setTrackingCode] = useState('');
+  const [packageType, setPackageType] = useState('Caixa');
+  const [packageCondition, setPackageCondition] = useState('Íntegra');
   const [notes, setNotes] = useState('');
   const [photoIds, setPhotoIds] = useState<string[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
+
+  const { data: me } = useQuery({
+    queryKey: ['me'],
+    queryFn: () => apiFetch<{ userId: string; condominiumId: string }>('/api/me'),
+  });
 
   const apts = useQuery({
     queryKey: ['apartments'],
@@ -59,13 +69,39 @@ export default function ReceberPage() {
     queryFn: () => apiFetch<{ items: StorageLocation[] }>('/api/storage-locations'),
   });
 
+  function detectCarrier(code: string): string {
+    const upper = code.toUpperCase();
+    if (/^[A-Z]{2}\d{9}BR$/.test(upper)) return 'Correios';
+    if (upper.startsWith('TBA')) return 'Amazon';
+    if (upper.startsWith('MLB') || upper.startsWith('MELI')) return 'Mercado Livre';
+    if (upper.startsWith('BR') && upper.length >= 12) return 'Shopee';
+    if (/^\d{14}$/.test(upper)) return 'Jadlog';
+    return '';
+  }
+
+  async function compressImage(file: File): Promise<Blob> {
+    if (!file.type.startsWith('image/')) return file;
+    const bitmap = await createImageBitmap(file);
+    const maxDim = 1600;
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return new Promise((resolve) =>
+      canvas.toBlob((b) => resolve(b ?? file), 'image/jpeg', 0.8)
+    );
+  }
+
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
     try {
-      const mimeType =
-        file.type === 'image/png' || file.type === 'image/webp' ? file.type : 'image/jpeg';
+      const compressed = await compressImage(file);
+      const mimeType = 'image/jpeg';
       const auth = await apiFetch<{
         assetId: string;
         uploadUrl: string;
@@ -75,14 +111,14 @@ export default function ReceberPage() {
         body: JSON.stringify({
           purpose: 'PACKAGE_PHOTO',
           mimeType,
-          bytes: file.size,
+          bytes: compressed.size,
         }),
       });
 
       const putRes = await fetch(auth.uploadUrl, {
         method: 'PUT',
         headers: auth.headers,
-        body: file,
+        body: compressed,
       });
       if (!putRes.ok) throw new Error('Falha no upload da foto');
 
@@ -92,8 +128,8 @@ export default function ReceberPage() {
       });
 
       setPhotoIds((prev) => [...prev, auth.assetId]);
-      setPreviews((prev) => [...prev, URL.createObjectURL(file)]);
-      toast({ variant: 'success', title: 'Foto verificada e anexada' });
+      setPreviews((prev) => [...prev, URL.createObjectURL(compressed)]);
+      toast({ variant: 'success', title: 'Foto comprimida, verificada e anexada' });
     } catch (err) {
       toast({
         variant: 'error',
@@ -103,6 +139,23 @@ export default function ReceberPage() {
     } finally {
       setUploading(false);
     }
+  }
+
+  async function handleSaveDraft() {
+    if (!me || !apartmentId || !recipientName) {
+      toast({ variant: 'warning', title: 'Informe apartamento e destinatário para salvar rascunho.' });
+      return;
+    }
+    await saveDraft({
+      id: idempotencyKey,
+      userId: me.userId,
+      condominiumId: me.condominiumId,
+      idempotencyKey,
+      apartmentId,
+      recipientName,
+      notes: notes || undefined,
+    });
+    toast({ variant: 'info', title: 'Rascunho salvo localmente' });
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -124,6 +177,8 @@ export default function ReceberPage() {
           storageLocationId: storageLocationId || undefined,
           carrier: carrier || undefined,
           trackingCode: trackingCode || undefined,
+          packageType,
+          packageCondition,
           notes: notes || undefined,
         }),
       });
@@ -151,6 +206,11 @@ export default function ReceberPage() {
         <Card className="space-y-3">
           <div className="space-y-1">
             <label className="text-sm font-medium">Apartamento *</label>
+            <Input
+              placeholder="Filtrar bloco ou número..."
+              value={aptSearch}
+              onChange={(e) => setAptSearch(e.target.value)}
+            />
             <Select
               value={apartmentId}
               onChange={(e) => {
@@ -160,12 +220,18 @@ export default function ReceberPage() {
               required
             >
               <option value="">Selecione o apartamento</option>
-              {apts.data?.items.map((a) => (
-                <option key={a._id} value={a._id}>
-                  {a.block ? `${a.block} - ` : ''}
-                  {a.number}
-                </option>
-              ))}
+              {(apts.data?.items ?? [])
+                .filter(
+                  (a) =>
+                    !aptSearch.trim() ||
+                    `${a.block} ${a.number}`.toLowerCase().includes(aptSearch.toLowerCase())
+                )
+                .map((a) => (
+                  <option key={a._id} value={a._id}>
+                    {a.block ? `${a.block} - ` : ''}
+                    {a.number}
+                  </option>
+                ))}
             </Select>
           </div>
 
@@ -268,6 +334,14 @@ export default function ReceberPage() {
         </Card>
 
         <Card className="space-y-3">
+          <BarcodeScanner
+            onDetected={(code) => {
+              setTrackingCode(code);
+              const detected = detectCarrier(code);
+              if (detected && !carrier) setCarrier(detected);
+              toast({ variant: 'info', title: `Código lido: ${code}` });
+            }}
+          />
           <Input
             placeholder="Transportadora (opcional)"
             value={carrier}
@@ -278,6 +352,20 @@ export default function ReceberPage() {
             value={trackingCode}
             onChange={(e) => setTrackingCode(e.target.value)}
           />
+          <div className="grid grid-cols-2 gap-2">
+            <Select value={packageType} onChange={(e) => setPackageType(e.target.value)}>
+              <option value="Caixa">Caixa</option>
+              <option value="Envelope">Envelope</option>
+              <option value="Mercado">Mercado</option>
+              <option value="Outro">Outro</option>
+            </Select>
+            <Select value={packageCondition} onChange={(e) => setPackageCondition(e.target.value)}>
+              <option value="Íntegra">Íntegra</option>
+              <option value="Amassada">Amassada</option>
+              <option value="Violada">Violada</option>
+              <option value="Molhada">Molhada</option>
+            </Select>
+          </div>
           <Textarea
             placeholder="Observações ou avaria (opcional)"
             value={notes}
@@ -285,14 +373,19 @@ export default function ReceberPage() {
           />
         </Card>
 
-        <Button
-          type="submit"
-          size="lg"
-          className="w-full"
-          disabled={submitting || uploading || photoIds.length === 0}
-        >
-          {submitting ? 'Registrando...' : 'Confirmar recebimento'}
-        </Button>
+        <div className="flex gap-2">
+          <Button type="button" variant="outline" onClick={handleSaveDraft}>
+            Salvar rascunho
+          </Button>
+          <Button
+            type="submit"
+            size="lg"
+            className="flex-1"
+            disabled={submitting || uploading || photoIds.length === 0}
+          >
+            {submitting ? 'Registrando...' : 'Confirmar recebimento'}
+          </Button>
+        </div>
       </form>
     </div>
   );
