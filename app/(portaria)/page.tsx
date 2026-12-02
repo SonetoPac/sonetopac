@@ -1,0 +1,74 @@
+'use client';
+
+import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
+import { PackagePlus, PackageCheck, Clock } from 'lucide-react';
+import { apiFetch } from '@/lib/http/client';
+import { Card, Badge } from '@/components/ui';
+
+export default function PortariaHomePage() {
+  const { data } = useQuery({
+    queryKey: ['packages', 'awaiting'],
+    queryFn: () =>
+      apiFetch<{ items: Array<{ _id: string; protocol: string; recipientName: string; apartmentSnapshot: { block?: string; number: string } }> }>(
+        '/api/packages?status=AWAITING_PICKUP&limit=5'
+      ),
+  });
+
+  return (
+    <div className="space-y-6">
+      <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Link
+          href="/receber"
+          className="min-h-[72px] rounded-2xl bg-[var(--primary)] text-[var(--primary-fg)] p-4 flex items-center gap-3 shadow-sm hover:opacity-95"
+        >
+          <PackagePlus className="h-7 w-7 shrink-0" />
+          <div>
+            <p className="font-bold text-base">Receber encomenda</p>
+            <p className="text-xs opacity-85">Registrar foto, unidade e protocolo</p>
+          </div>
+        </Link>
+
+        <Link
+          href="/retirar"
+          className="min-h-[72px] rounded-2xl border-2 border-[var(--primary)] bg-[var(--surface)] text-[var(--primary)] p-4 flex items-center gap-3 shadow-sm hover:bg-[var(--surface-muted)]"
+        >
+          <PackageCheck className="h-7 w-7 shrink-0" />
+          <div>
+            <p className="font-bold text-base">Registrar retirada</p>
+            <p className="text-xs text-[var(--fg-muted)]">Assinatura e comprovante</p>
+          </div>
+        </Link>
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="font-bold text-base flex items-center gap-2">
+            <Clock className="h-4 w-4 text-[var(--primary)]" />
+            Últimas aguardando retirada
+          </h2>
+          <Link href="/pendencias" className="text-xs font-semibold text-[var(--primary)] underline">
+            Ver todas
+          </Link>
+        </div>
+
+        <div className="space-y-2">
+          {data?.items.map((pkg) => (
+            <Link key={pkg._id} href={`/pacotes/${pkg._id}`} className="block">
+              <Card className="flex items-center justify-between gap-3 hover:bg-[var(--surface-muted)]">
+                <div>
+                  <p className="font-bold text-sm">
+                    {pkg.apartmentSnapshot.block ? `${pkg.apartmentSnapshot.block} - ` : ''}
+                    {pkg.apartmentSnapshot.number} • {pkg.recipientName}
+                  </p>
+                  <p className="text-xs text-[var(--fg-muted)]">{pkg.protocol}</p>
+                </div>
+                <Badge variant="warning">Aguardando</Badge>
+              </Card>
+            </Link>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,23 @@
+{
+  "planVersion": "1.0",
+  "product": "SonetoPac",
+  "currentPhase": "00",
+  "lastVerifiedCommit": "717cccd",
+  "updatedAt": "2026-12-02T15:44:00-03:00",
+  "phases": [
+    { "id": "00", "gate": "G0", "status": "IN_PROGRESS", "tasks": [], "tests": [], "evidence": [], "blockers": ["WHATSAPP_API_KEY_MISSING"], "commit": null },
+    { "id": "01", "gate": "G1", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": [], "commit": null },
+    { "id": "02", "gate": "G2", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": [], "commit": null },
+    { "id": "03", "gate": "G3", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": [], "commit": null },
+    { "id": "04", "gate": "G4", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": [], "commit": null },
+    { "id": "05", "gate": "G5", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": [], "commit": null },
+    { "id": "06", "gate": "G6", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": [], "commit": null },
+    { "id": "07", "gate": "G7", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": ["WHATSAPP_API_KEY_MISSING"], "commit": null },
+    { "id": "08", "gate": "G8", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": [], "commit": null },
+    { "id": "09", "gate": "G9", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": [], "commit": null },
+    { "id": "10", "gate": "G10", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": [], "commit": null },
+    { "id": "11", "gate": "G11", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": [], "commit": null },
+    { "id": "12", "gate": "G12", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": [], "commit": null },
+    { "id": "13", "gate": "G13", "status": "PENDING", "tasks": [], "tests": [], "evidence": [], "blockers": ["VERCEL_DEPLOY_UNCONFIGURED", "PHYSICAL_DEVICES_UNAVAILABLE"], "commit": null }
+  ]
+}
