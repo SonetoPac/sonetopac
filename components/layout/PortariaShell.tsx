@@ -31,7 +31,13 @@ export function PortariaShell({
     queryFn: () => apiFetch<{ role: string }>('/api/me'),
     retry: false,
   });
+  const { data: summary } = useQuery({
+    queryKey: ['portaria', 'summary'],
+    queryFn: () => apiFetch<{ awaitingPickup: number }>('/api/portaria/summary'),
+    retry: false,
+  });
   const isAdmin = isAdminProp ?? me?.role === 'ADMIN';
+  const pendingCount = summary?.awaitingPickup ?? 0;
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--fg)]">
@@ -77,12 +83,17 @@ export function PortariaShell({
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  'min-h-[56px] flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors',
+                  'relative min-h-[56px] flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors',
                   active ? 'text-[var(--primary)] font-bold' : 'text-[var(--fg-muted)]'
                 )}
               >
                 <Icon className="h-5 w-5" />
                 <span>{item.label}</span>
+                {item.href === '/pendencias' && pendingCount > 0 && (
+                  <span className="absolute top-1.5 right-3 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--warning)] text-white text-[10px] font-bold flex items-center justify-center">
+                    {pendingCount > 99 ? '99+' : pendingCount}
+                  </span>
+                )}
               </Link>
             );
           })}

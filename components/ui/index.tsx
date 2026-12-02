@@ -1,12 +1,77 @@
 'use client';
 
-import React, { type ButtonHTMLAttributes, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes, type ReactNode } from 'react';
-import { AlertTriangle, Inbox, RefreshCw, WifiOff } from 'lucide-react';
+import React, {
+  useEffect,
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+  type ReactNode,
+} from 'react';
+import { AlertTriangle, Inbox, Loader2, RefreshCw, WifiOff } from 'lucide-react';
 import { cn } from '@/lib/utils/cn';
+
+export function Spinner({
+  size = 'md',
+  className,
+}: {
+  size?: 'sm' | 'md' | 'lg';
+  className?: string;
+}) {
+  const sizes = { sm: 'h-4 w-4', md: 'h-5 w-5', lg: 'h-8 w-8' };
+  return (
+    <Loader2
+      aria-hidden="true"
+      className={cn('animate-spin shrink-0', sizes[size], className)}
+    />
+  );
+}
+
+export function ProgressBar({
+  value,
+  label,
+  className,
+}: {
+  value?: number;
+  label?: string;
+  className?: string;
+}) {
+  const clamped = value !== undefined ? Math.max(0, Math.min(100, Math.round(value))) : undefined;
+  return (
+    <div className={cn('w-full space-y-1.5', className)}>
+      {label && (
+        <div className="flex items-center justify-between text-xs font-medium text-[var(--fg-muted)]">
+          <span className="flex items-center gap-1.5">
+            <Spinner size="sm" />
+            {label}
+          </span>
+          {clamped !== undefined && <span>{clamped}%</span>}
+        </div>
+      )}
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={clamped}
+        className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]"
+      >
+        <div
+          className={cn(
+            'h-full rounded-full bg-[var(--primary)] transition-all duration-200',
+            clamped === undefined && 'w-1/2 animate-pulse'
+          )}
+          style={clamped !== undefined ? { width: `${clamped}%` } : undefined}
+        />
+      </div>
+    </div>
+  );
+}
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost';
   size?: 'sm' | 'md' | 'lg';
+  loading?: boolean;
+  loadingText?: string;
 }
 
 export function Button({
@@ -14,6 +79,10 @@ export function Button({
   variant = 'primary',
   size = 'md',
   type = 'button',
+  loading = false,
+  loadingText,
+  disabled,
+  children,
   ...props
 }: ButtonProps) {
   const variants = {
@@ -31,6 +100,8 @@ export function Button({
   return (
     <button
       type={type}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={cn(
         'inline-flex items-center justify-center gap-2 rounded-xl transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer',
         variants[variant],
@@ -38,7 +109,10 @@ export function Button({
         className
       )}
       {...props}
-    />
+    >
+      {loading && <Spinner size="sm" />}
+      {loading && loadingText ? loadingText : children}
+    </button>
   );
 }
 
@@ -119,6 +193,60 @@ export function Skeleton({ className }: { className?: string }) {
   return <div className={cn('animate-pulse rounded-xl bg-[var(--surface-muted)]', className)} />;
 }
 
+export function CardListSkeleton({ count = 4 }: { count?: number }) {
+  return (
+    <div className="space-y-2" aria-busy="true" aria-label="Carregando lista">
+      {Array.from({ length: count }).map((_, i) => (
+        <Card key={i} className="flex items-center justify-between gap-3">
+          <div className="space-y-2 flex-1">
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-3 w-1/3" />
+          </div>
+          <Skeleton className="h-6 w-20 rounded-full" />
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+export function DashboardSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Carregando indicadores">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Card key={i} className="space-y-2">
+            <Skeleton className="h-3 w-1/2" />
+            <Skeleton className="h-7 w-1/3" />
+          </Card>
+        ))}
+      </div>
+      <Card>
+        <Skeleton className="h-56 w-full" />
+      </Card>
+    </div>
+  );
+}
+
+export function DetailSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Carregando detalhes">
+      <div className="flex items-center justify-between">
+        <Skeleton className="h-7 w-40" />
+        <Skeleton className="h-6 w-24 rounded-full" />
+      </div>
+      <Card className="space-y-3">
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-4 w-2/3" />
+      </Card>
+      <div className="grid grid-cols-2 gap-2">
+        <Skeleton className="h-40 w-full" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    </div>
+  );
+}
+
 export function EmptyState({
   title,
   description,
@@ -140,7 +268,7 @@ export function EmptyState({
 
 export function ErrorState({
   title = 'Não foi possível carregar',
-  description,
+  description = 'Verifique sua conexão e tente novamente.',
   onRetry,
 }: {
   title?: string;
@@ -182,6 +310,7 @@ export function ConfirmDialog({
   confirmLabel = 'Confirmar',
   cancelLabel = 'Cancelar',
   variant = 'primary',
+  loading = false,
   onConfirm,
   onCancel,
 }: {
@@ -191,9 +320,19 @@ export function ConfirmDialog({
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: 'primary' | 'danger';
+  loading?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !loading) onCancel();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, loading, onCancel]);
+
   if (!open) return null;
   return (
     <div
@@ -205,10 +344,10 @@ export function ConfirmDialog({
         <h2 className="text-lg font-bold">{title}</h2>
         <p className="text-sm text-[var(--fg-muted)]">{description}</p>
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={onCancel}>
+          <Button variant="outline" onClick={onCancel} disabled={loading}>
             {cancelLabel}
           </Button>
-          <Button variant={variant} onClick={onConfirm}>
+          <Button variant={variant} onClick={onConfirm} loading={loading}>
             {confirmLabel}
           </Button>
         </div>
