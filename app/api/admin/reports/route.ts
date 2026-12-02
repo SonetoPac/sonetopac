@@ -48,10 +48,9 @@ export async function GET(request: Request) {
         .limit(MAX_EXPORT_ROWS)
         .lean();
 
-      headers = ['Protocolo', 'Bloco', 'Apartamento', 'Destinatário', 'Status', 'Recebido em'];
+      headers = ['Protocolo', 'Apartamento', 'Destinatário', 'Status', 'Recebido em'];
       rows = items.map((p) => [
         p.protocol,
-        p.apartmentSnapshot.block ?? '',
         p.apartmentSnapshot.number,
         p.recipientName,
         p.status,

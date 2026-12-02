@@ -16,7 +16,6 @@ interface Apartment {
 export default function ApartamentosPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const [block, setBlock] = useState('');
   const [number, setNumber] = useState('');
   const [search, setSearch] = useState('');
 
@@ -32,10 +31,9 @@ export default function ApartamentosPage() {
     mutationFn: () =>
       apiFetch('/api/apartments', {
         method: 'POST',
-        body: JSON.stringify({ block, number }),
+        body: JSON.stringify({ number }),
       }),
     onSuccess: () => {
-      setBlock('');
       setNumber('');
       qc.invalidateQueries({ queryKey: ['apartments'] });
       toast({ variant: 'success', title: 'Apartamento cadastrado' });
@@ -63,12 +61,11 @@ export default function ApartamentosPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Apartamentos e Blocos</h1>
+      <h1 className="text-2xl font-bold">Apartamentos</h1>
 
       <Card className="space-y-3">
         <h2 className="font-semibold">Novo apartamento</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <Input placeholder="Bloco (opcional)" value={block} onChange={(e) => setBlock(e.target.value)} />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Input placeholder="Número (ex: 101)" value={number} onChange={(e) => setNumber(e.target.value)} />
           <Button onClick={() => createMutation.mutate()} disabled={!number || createMutation.isPending}>
             Cadastrar
@@ -77,7 +74,7 @@ export default function ApartamentosPage() {
       </Card>
 
       <Input
-        placeholder="Buscar por bloco ou número..."
+        placeholder="Buscar por número..."
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
@@ -90,10 +87,7 @@ export default function ApartamentosPage() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {data.items.map((apt) => (
             <Card key={apt._id} className="flex items-center justify-between gap-2">
-              <p className="font-bold">
-                {apt.block ? `${apt.block} - ` : ''}
-                {apt.number}
-              </p>
+              <p className="font-bold">{apt.number}</p>
               <div className="flex items-center gap-2">
                 <Badge variant={apt.status === 'ACTIVE' ? 'success' : 'neutral'}>{apt.status}</Badge>
                 <Button size="sm" variant="outline" onClick={() => toggleMutation.mutate(apt)}>

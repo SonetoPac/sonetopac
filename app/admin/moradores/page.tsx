@@ -92,11 +92,11 @@ export default function MoradoresPage() {
       .map((l) => l.trim())
       .filter(Boolean)
       .map((line) => {
-        const [block = '', number = '', rName = '', phone = '', opt = 'false'] = line
+        const [number = '', rName = '', phone = '', opt = 'false'] = line
           .split(',')
           .map((c) => c.trim());
         return {
-          block,
+          block: '',
           number,
           name: rName,
           phoneE164: phone,
@@ -177,9 +177,9 @@ export default function MoradoresPage() {
       </Card>
 
       <Card className="space-y-3">
-        <h2 className="font-semibold">Importação em massa (CSV: bloco,numero,nome,telefoneE164,optIn)</h2>
+        <h2 className="font-semibold">Importação em massa (CSV: numero,nome,telefoneE164,optIn)</h2>
         <Textarea
-          placeholder="A,101,Maria Silva,+5585999991111,true"
+          placeholder="101,Maria Silva,+5585999991111,true"
           value={csvText}
           onChange={(e) => setCsvText(e.target.value)}
         />

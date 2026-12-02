@@ -259,7 +259,7 @@ export default function ReceberPage() {
             <div className="space-y-1">
               <label className="text-sm font-medium">Apartamento *</label>
               <Input
-                placeholder="Filtrar bloco ou número..."
+                placeholder="Filtrar número..."
                 value={aptSearch}
                 onChange={(e) => setAptSearch(e.target.value)}
               />
