@@ -2,10 +2,27 @@
 
 import { use, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
+import { ArrowLeft } from 'lucide-react';
 import { apiFetch, HttpClientError } from '@/lib/http/client';
-import { Card, Badge, Button, Select, Input } from '@/components/ui';
+import {
+  EVENT_TYPE_LABELS,
+  formatDateBR,
+  getNotificationStatusMeta,
+  getPackageStatusMeta,
+} from '@/lib/utils/labels';
+import {
+  Card,
+  Badge,
+  Button,
+  Select,
+  Input,
+  DetailSkeleton,
+  ErrorState,
+  ConfirmDialog,
+} from '@/components/ui';
 import { useToast } from '@/providers/ToastProvider';
 
 export default function PacoteDetalhePage({
@@ -14,14 +31,16 @@ export default function PacoteDetalhePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
+  const router = useRouter();
   const qc = useQueryClient();
   const { toast } = useToast();
 
   const [newLocationId, setNewLocationId] = useState('');
   const [reason, setReason] = useState('');
   const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'return' | 'cancel' | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['package', id],
     queryFn: () =>
       apiFetch<{
@@ -90,11 +109,13 @@ export default function PacoteDetalhePage({
       }),
     onSuccess: () => {
       setReason('');
+      setConfirmAction(null);
       qc.invalidateQueries({ queryKey: ['package', id] });
       qc.invalidateQueries({ queryKey: ['package-events', id] });
       toast({ variant: 'success', title: 'Status atualizado' });
     },
     onError: (err) => {
+      setConfirmAction(null);
       toast({
         variant: 'error',
         title: 'Erro na operação',
@@ -103,16 +124,26 @@ export default function PacoteDetalhePage({
     },
   });
 
-  if (isLoading) return <p className="text-sm text-[var(--fg-muted)]">Carregando...</p>;
-  if (!data?.package) return <p className="text-sm">Encomenda não encontrada.</p>;
+  if (isLoading) return <DetailSkeleton />;
+  if (isError) return <ErrorState onRetry={() => refetch()} />;
+  if (!data?.package) return <ErrorState title="Encomenda não encontrada" />;
 
   const pkg = data.package;
+  const statusMeta = getPackageStatusMeta(pkg.status);
+  const notifMeta = data.notification
+    ? getNotificationStatusMeta(data.notification.status)
+    : null;
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold">{pkg.protocol}</h1>
-        <Badge variant={pkg.status === 'DELIVERED' ? 'success' : 'warning'}>{pkg.status}</Badge>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={() => router.back()} aria-label="Voltar">
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+          <h1 className="text-xl font-bold">{pkg.protocol}</h1>
+        </div>
+        <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
       </div>
 
       <Card className="space-y-2 text-sm">
@@ -127,7 +158,7 @@ export default function PacoteDetalhePage({
           <strong>Local:</strong> {pkg.storageLocationCodeSnapshot ?? 'Não definido'}
         </p>
         <p>
-          <strong>Recebido por:</strong> {pkg.receivedByNameSnapshot}
+          <strong>Recebido por:</strong> {pkg.receivedByNameSnapshot} em {formatDateBR(pkg.receivedAt)}
         </p>
         {qrUrl && (
           <div className="pt-2 flex items-center gap-3">
@@ -142,7 +173,11 @@ export default function PacoteDetalhePage({
 
       <Card className="space-y-2 text-sm">
         <p className="font-semibold">Notificação WhatsApp</p>
-        <Badge variant="info">{data.notification?.status ?? 'Não elegível / Sem opt-in'}</Badge>
+        {notifMeta ? (
+          <Badge variant={notifMeta.variant}>{notifMeta.label}</Badge>
+        ) : (
+          <Badge variant="neutral">Não elegível / Sem opt-in</Badge>
+        )}
       </Card>
 
       <div className="grid grid-cols-2 gap-2">
@@ -172,7 +207,8 @@ export default function PacoteDetalhePage({
               </Select>
               <Button
                 variant="outline"
-                disabled={!newLocationId || relocateMutation.isPending}
+                loading={relocateMutation.isPending}
+                disabled={!newLocationId}
                 onClick={() => relocateMutation.mutate()}
               >
                 Realocar
@@ -201,6 +237,7 @@ export default function PacoteDetalhePage({
               <Button
                 size="sm"
                 variant="outline"
+                loading={lifecycleMutation.isPending}
                 disabled={reason.trim().length < 3}
                 onClick={() => lifecycleMutation.mutate('incidents')}
               >
@@ -210,6 +247,7 @@ export default function PacoteDetalhePage({
               <Button
                 size="sm"
                 variant="outline"
+                loading={lifecycleMutation.isPending}
                 disabled={reason.trim().length < 3}
                 onClick={() => lifecycleMutation.mutate('incidents/resolve')}
               >
@@ -220,7 +258,7 @@ export default function PacoteDetalhePage({
               size="sm"
               variant="outline"
               disabled={reason.trim().length < 3}
-              onClick={() => lifecycleMutation.mutate('return')}
+              onClick={() => setConfirmAction('return')}
             >
               Devolver
             </Button>
@@ -228,7 +266,7 @@ export default function PacoteDetalhePage({
               size="sm"
               variant="danger"
               disabled={reason.trim().length < 3}
-              onClick={() => lifecycleMutation.mutate('cancel')}
+              onClick={() => setConfirmAction('cancel')}
             >
               Cancelar (Admin)
             </Button>
@@ -249,15 +287,23 @@ export default function PacoteDetalhePage({
         <div className="space-y-2">
           {eventsQuery.data?.items.map((ev) => (
             <div key={ev._id} className="text-xs border-l-2 border-[var(--primary)] pl-3 py-1">
-              <p className="font-semibold">{ev.eventType}</p>
+              <p className="font-semibold">{EVENT_TYPE_LABELS[ev.eventType] ?? ev.eventType}</p>
               {ev.reason && <p className="text-[var(--fg-muted)]">Motivo: {ev.reason}</p>}
-              <p className="text-[var(--fg-muted)]">
-                {new Date(ev.createdAt).toLocaleString('pt-BR')} • {ev.source}
-              </p>
+              <p className="text-[var(--fg-muted)]">{formatDateBR(ev.createdAt)}</p>
             </div>
           ))}
         </div>
       </Card>
+
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        title={confirmAction === 'cancel' ? 'Cancelar encomenda' : 'Devolver encomenda'}
+        description={`Confirma ${confirmAction === 'cancel' ? 'o cancelamento' : 'a devolução'} de ${pkg.protocol}? Esta ação não pode ser desfeita.`}
+        variant={confirmAction === 'cancel' ? 'danger' : 'primary'}
+        loading={lifecycleMutation.isPending}
+        onConfirm={() => confirmAction && lifecycleMutation.mutate(confirmAction)}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 }
