@@ -12,11 +12,13 @@ export default function LoginPage() {
   const { toast } = useToast();
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
+    setErrorMsg(null);
     try {
       const res = await apiFetch<{
         user: { role: string; mfaRequired: boolean };
@@ -31,10 +33,12 @@ export default function LoginPage() {
       }
       router.refresh();
     } catch (err) {
+      const msg = err instanceof HttpClientError ? err.message : 'Verifique suas credenciais.';
+      setErrorMsg(msg);
       toast({
         variant: 'error',
         title: 'Falha no login',
-        description: err instanceof HttpClientError ? err.message : 'Verifique suas credenciais.',
+        description: msg,
       });
     } finally {
       setLoading(false);
@@ -74,6 +78,14 @@ export default function LoginPage() {
               required
             />
           </div>
+          {errorMsg && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[var(--error)] bg-red-50 dark:bg-red-950/40 p-3 text-xs text-[var(--error)] font-medium"
+            >
+              {errorMsg}
+            </div>
+          )}
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? 'Entrando...' : 'Entrar'}
           </Button>
