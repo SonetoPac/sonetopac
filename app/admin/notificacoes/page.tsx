@@ -2,7 +2,8 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, HttpClientError } from '@/lib/http/client';
-import { Button, Card, Badge, EmptyState } from '@/components/ui';
+import { getNotificationStatusMeta } from '@/lib/utils/labels';
+import { Button, Card, Badge, EmptyState, CardListSkeleton, ErrorState } from '@/components/ui';
 import { useToast } from '@/providers/ToastProvider';
 
 interface NotificationItem {
@@ -16,7 +17,7 @@ interface NotificationItem {
 export default function NotificacoesAdminPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const { data } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['notifications'],
     queryFn: () => apiFetch<{ items: NotificationItem[] }>('/api/notifications'),
   });
@@ -58,38 +59,40 @@ export default function NotificacoesAdminPage() {
           {processMutation.isPending ? 'Processando...' : 'Processar fila agora'}
         </Button>
       </div>
-      {!data?.items.length ? (
+      {isLoading ? (
+        <CardListSkeleton count={4} />
+      ) : isError ? (
+        <ErrorState onRetry={() => refetch()} />
+      ) : !data?.items.length ? (
         <EmptyState title="Nenhuma notificação registrada" />
       ) : (
         <div className="space-y-2">
-          {data.items.map((n) => (
-            <Card key={n._id} className="flex items-center justify-between gap-3">
-              <div>
-                <p className="font-semibold text-sm">{n.purpose}</p>
-                {n.lastErrorMessage && (
-                  <p className="text-xs text-[var(--error)]">{n.lastErrorMessage}</p>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <Badge
-                  variant={
-                    n.status === 'DELIVERED' || n.status === 'READ' || n.status === 'ACCEPTED'
-                      ? 'success'
-                      : n.status === 'FAILED'
-                        ? 'error'
-                        : 'warning'
-                  }
-                >
-                  {n.status}
-                </Badge>
-                {n.status === 'FAILED' && (
-                  <Button size="sm" variant="outline" onClick={() => retryMutation.mutate(n._id)}>
-                    Reenviar
-                  </Button>
-                )}
-              </div>
-            </Card>
-          ))}
+          {data.items.map((n) => {
+            const meta = getNotificationStatusMeta(n.status);
+            return (
+              <Card key={n._id} className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold text-sm">{n.purpose}</p>
+                  {n.lastErrorMessage && (
+                    <p className="text-xs text-[var(--error)]">{n.lastErrorMessage}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge variant={meta.variant}>{meta.label}</Badge>
+                  {n.status === 'FAILED' && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      loading={retryMutation.isPending}
+                      onClick={() => retryMutation.mutate(n._id)}
+                    >
+                      Reenviar
+                    </Button>
+                  )}
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>

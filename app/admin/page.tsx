@@ -4,12 +4,12 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { apiFetch } from '@/lib/http/client';
-import { Card, Select, Badge } from '@/components/ui';
+import { Card, Select, Badge, DashboardSkeleton, ErrorState } from '@/components/ui';
 
 export default function AdminDashboardPage() {
   const [days, setDays] = useState('30');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['admin-dashboard', days],
     queryFn: () =>
       apiFetch<{
@@ -34,7 +34,8 @@ export default function AdminDashboardPage() {
       }>(`/api/admin/dashboard?days=${days}`),
   });
 
-  if (isLoading) return <p className="text-sm text-[var(--fg-muted)]">Carregando indicadores...</p>;
+  if (isLoading) return <DashboardSkeleton />;
+  if (isError) return <ErrorState onRetry={() => refetch()} />;
 
   const chartData = data
     ? [

@@ -98,7 +98,11 @@ export default function ConfiguracoesPage() {
           />
           Habilitar notificações automáticas WhatsApp
         </label>
-        <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
+        <Button
+          onClick={() => saveMutation.mutate()}
+          loading={saveMutation.isPending}
+          loadingText="Salvando..."
+        >
           Salvar configurações
         </Button>
       </Card>
