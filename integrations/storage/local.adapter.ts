@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   AuthorizeUploadInput,
@@ -6,7 +7,9 @@ import type {
   StorageAdapter,
 } from '@/integrations/storage/port';
 
-const BASE_DIR = path.resolve(process.cwd(), '.local-storage');
+const BASE_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'sonetopac-storage')
+  : path.resolve(process.cwd(), '.local-storage');
 
 export class LocalStorageAdapter implements StorageAdapter {
   private resolvePath(objectKey: string): string {
