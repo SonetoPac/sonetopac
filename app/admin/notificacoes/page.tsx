@@ -17,6 +17,20 @@ interface NotificationItem {
 export default function NotificacoesAdminPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const statusQuery = useQuery({
+    queryKey: ['whatsapp-status'],
+    queryFn: () =>
+      apiFetch<{
+        configured: boolean;
+        hasToken: boolean;
+        hasPhoneNumberId: boolean;
+        hasWebhookSecret: boolean;
+        apiReachable: boolean;
+        status?: number;
+        details?: string;
+      }>('/api/admin/whatsapp/status'),
+  });
+
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['notifications'],
     queryFn: () => apiFetch<{ items: NotificationItem[] }>('/api/notifications'),
@@ -59,6 +73,36 @@ export default function NotificacoesAdminPage() {
           {processMutation.isPending ? 'Processando...' : 'Processar fila agora'}
         </Button>
       </div>
+      <Card className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-semibold text-sm">Status da Integração WhatsApp Cloud API</p>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={statusQuery.isFetching}
+            onClick={() => statusQuery.refetch()}
+          >
+            Testar conexão
+          </Button>
+        </div>
+        {statusQuery.data && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Badge variant={statusQuery.data.hasToken ? 'success' : 'error'}>
+              {statusQuery.data.hasToken ? 'Chave configurada' : 'Chave ausente'}
+            </Badge>
+            <Badge variant={statusQuery.data.hasPhoneNumberId ? 'success' : 'warning'}>
+              {statusQuery.data.hasPhoneNumberId ? 'Phone Number ID OK' : 'Phone Number ID pendente'}
+            </Badge>
+            <Badge variant={statusQuery.data.apiReachable ? 'success' : 'error'}>
+              {statusQuery.data.apiReachable ? 'Graph API conectada' : 'Graph API indisponível'}
+            </Badge>
+            {statusQuery.data.details && (
+              <span className="text-[var(--fg-muted)]">{statusQuery.data.details}</span>
+            )}
+          </div>
+        )}
+      </Card>
+
       {isLoading ? (
         <CardListSkeleton count={4} />
       ) : isError ? (

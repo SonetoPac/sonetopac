@@ -30,6 +30,7 @@ const envSchema = z.object({
     .default('false')
     .transform((v) => v === 'true'),
   WHATSAPP_ADAPTER: z.enum(['simulator', 'cloud_api']).default('simulator'),
+  WHATSAPP_KEY: z.string().optional(),
   WHATSAPP_ACCESS_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
   WHATSAPP_BUSINESS_ACCOUNT_ID: z.string().optional(),
@@ -80,7 +81,7 @@ export function getEnv(): Env {
       throw new Error('MONGODB_URI is required in production');
     }
     if (env.WHATSAPP_ENABLED && env.WHATSAPP_ADAPTER === 'cloud_api') {
-      if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.WHATSAPP_APP_SECRET) {
+      if (!(env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_KEY) || !env.WHATSAPP_PHONE_NUMBER_ID) {
         throw new Error('WhatsApp Cloud API credentials are required when WHATSAPP_ENABLED=true');
       }
     }

@@ -11,6 +11,7 @@ const REDACT_KEYS = new Set([
   'mfaSecret',
   'signature',
   'MONGODB_URI',
+  'WHATSAPP_KEY',
   'WHATSAPP_ACCESS_TOKEN',
   'WHATSAPP_APP_SECRET',
   'AUTH_SECRET',

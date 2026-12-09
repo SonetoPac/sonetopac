@@ -6,9 +6,83 @@ import type {
 import { getEnv } from '@/lib/env';
 
 export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
+  async verifyCredentials(): Promise<{
+    configured: boolean;
+    hasToken: boolean;
+    hasPhoneNumberId: boolean;
+    hasWebhookSecret: boolean;
+    apiReachable: boolean;
+    status?: number;
+    details?: string;
+  }> {
+    const env = getEnv();
+    const accessToken = env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_KEY;
+    const hasToken = Boolean(accessToken);
+    const hasPhoneNumberId = Boolean(env.WHATSAPP_PHONE_NUMBER_ID);
+    const hasWebhookSecret = Boolean(env.WHATSAPP_APP_SECRET);
+
+    if (!accessToken) {
+      return {
+        configured: false,
+        hasToken,
+        hasPhoneNumberId,
+        hasWebhookSecret,
+        apiReachable: false,
+        details: 'WHATSAPP_KEY / WHATSAPP_ACCESS_TOKEN não configurada.',
+      };
+    }
+
+    const endpoint = hasPhoneNumberId
+      ? `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${env.WHATSAPP_PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,quality_rating`
+      : `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/me?fields=id,name`;
+
+    try {
+      const res = await fetch(endpoint, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) {
+        return {
+          configured: hasToken && hasPhoneNumberId,
+          hasToken,
+          hasPhoneNumberId,
+          hasWebhookSecret,
+          apiReachable: false,
+          status: res.status,
+          details: `Graph API retornou HTTP ${res.status}`,
+        };
+      }
+      const data = (await res.json()) as {
+        display_phone_number?: string;
+        verified_name?: string;
+        name?: string;
+      };
+      return {
+        configured: hasToken && hasPhoneNumberId,
+        hasToken,
+        hasPhoneNumberId,
+        hasWebhookSecret,
+        apiReachable: true,
+        status: res.status,
+        details: data.verified_name || data.display_phone_number || data.name || 'Token válido',
+      };
+    } catch {
+      return {
+        configured: hasToken && hasPhoneNumberId,
+        hasToken,
+        hasPhoneNumberId,
+        hasWebhookSecret,
+        apiReachable: false,
+        details: 'Erro de rede ou timeout ao contatar a Graph API.',
+      };
+    }
+  }
+
   async sendPackageArrived(input: SendPackageNotificationInput): Promise<WhatsAppSendOutcome> {
     const env = getEnv();
-    if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) {
+    const accessToken = env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_KEY;
+    if (!accessToken || !env.WHATSAPP_PHONE_NUMBER_ID) {
       return {
         kind: 'PERMANENT_ERROR',
         code: 'MISSING_CREDENTIALS',
@@ -30,7 +104,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
 
       const mediaRes = await fetch(`${baseUrl}/media`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}` },
+        headers: { Authorization: `Bearer ${accessToken}` },
         body: form,
         signal: AbortSignal.timeout(15_000),
       });
@@ -66,7 +140,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
       const msgRes = await fetch(`${baseUrl}/messages`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}`,
+          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({

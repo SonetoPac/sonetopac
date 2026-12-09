@@ -8,10 +8,18 @@ const cloudApi = new WhatsAppCloudApiAdapter();
 
 export function getWhatsAppAdapter(): WhatsAppAdapter {
   const env = getEnv();
-  if (env.WHATSAPP_ADAPTER === 'cloud_api' && env.WHATSAPP_ENABLED) {
+  const hasToken = Boolean(env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_KEY);
+  if (
+    (env.WHATSAPP_ADAPTER === 'cloud_api' && env.WHATSAPP_ENABLED) ||
+    (env.NODE_ENV === 'production' && hasToken && Boolean(env.WHATSAPP_PHONE_NUMBER_ID))
+  ) {
     return cloudApi;
   }
   return simulator;
+}
+
+export function getWhatsAppCloudApi(): WhatsAppCloudApiAdapter {
+  return cloudApi;
 }
 
 export function getWhatsAppSimulator(): WhatsAppSimulatorAdapter {
