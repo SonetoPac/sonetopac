@@ -159,50 +159,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     const baseUrl = `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${phoneNumberId}`;
 
     try {
-      // 1. Upload media to Meta Graph API
-      const form = new FormData();
-      form.append('messaging_product', 'whatsapp');
-      form.append(
-        'file',
-        new Blob([new Uint8Array(input.photoBuffer)], { type: input.photoMimeType }),
-        `package.${input.photoMimeType === 'image/png' ? 'png' : 'jpg'}`
-      );
-
-      const mediaRes = await fetch(`${baseUrl}/media`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${accessToken}` },
-        body: form,
-        signal: AbortSignal.timeout(15_000),
-      });
-
-      if (mediaRes.status === 429 || mediaRes.status >= 500) {
-        const retryAfter = Number(mediaRes.headers.get('retry-after') ?? 0) || undefined;
-        return {
-          kind: 'RETRYABLE_ERROR',
-          code: `MEDIA_HTTP_${mediaRes.status}`,
-          message: 'Falha temporária no upload de mídia.',
-          retryAfterSeconds: retryAfter,
-        };
-      }
-
-      if (!mediaRes.ok) {
-        return {
-          kind: 'PERMANENT_ERROR',
-          code: `MEDIA_HTTP_${mediaRes.status}`,
-          message: 'Erro permanente no upload de mídia.',
-        };
-      }
-
-      const mediaJson = (await mediaRes.json()) as { id?: string };
-      if (!mediaJson.id) {
-        return {
-          kind: 'PERMANENT_ERROR',
-          code: 'MEDIA_NO_ID',
-          message: 'Meta não retornou ID da mídia.',
-        };
-      }
-
-      // 2. Send template message
+      // Send template message
       const msgRes = await fetch(`${baseUrl}/messages`, {
         method: 'POST',
         headers: {
@@ -217,10 +174,6 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
             name: input.templateName,
             language: { code: input.templateLanguage },
             components: [
-              {
-                type: 'header',
-                parameters: [{ type: 'image', image: { id: mediaJson.id } }],
-              },
               {
                 type: 'body',
                 parameters: [
@@ -274,6 +227,76 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         code: 'NETWORK_ERROR',
         message: 'Erro de rede ao contatar Graph API.',
       };
+    }
+  }
+
+  async sendTestTemplate(input: {
+    toPhoneE164: string;
+    templateName: string;
+    templateLanguage: string;
+    recipientName?: string;
+  }): Promise<{
+    sent: boolean;
+    status?: number;
+    messageId?: string;
+    details?: string;
+  }> {
+    const env = getEnv();
+    const accessToken = env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_KEY;
+    const phoneNumberId = env.WHATSAPP_PHONE_NUMBER_ID || env.WHATSAPP_NUMBER;
+    if (!accessToken || !phoneNumberId) {
+      return { sent: false, details: 'Credenciais do WhatsApp não configuradas.' };
+    }
+
+    const templateObj: Record<string, unknown> = {
+      name: input.templateName,
+      language: { code: input.templateLanguage },
+    };
+    if (input.recipientName) {
+      templateObj.components = [
+        {
+          type: 'body',
+          parameters: [{ type: 'text', parameter_name: 'nome', text: input.recipientName }],
+        },
+      ];
+    }
+
+    try {
+      const res = await fetch(
+        `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${phoneNumberId}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: input.toPhoneE164.replace('+', ''),
+            type: 'template',
+            template: templateObj,
+          }),
+          signal: AbortSignal.timeout(15_000),
+        }
+      );
+      const data = (await res.json()) as {
+        messages?: Array<{ id?: string }>;
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        return {
+          sent: false,
+          status: res.status,
+          details: data.error?.message ?? `Graph API retornou HTTP ${res.status}`,
+        };
+      }
+      return {
+        sent: true,
+        status: res.status,
+        messageId: data.messages?.[0]?.id,
+      };
+    } catch {
+      return { sent: false, details: 'Erro de rede ou timeout ao enviar mensagem.' };
     }
   }
 }

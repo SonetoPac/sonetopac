@@ -5,10 +5,6 @@ export const PACKAGE_ARRIVED_TEMPLATE = {
   parameter_format: 'NAMED',
   components: [
     {
-      type: 'HEADER',
-      format: 'IMAGE',
-    },
-    {
       type: 'BODY',
       text: 'Sua encomenda chegou!{{nome}}',
       example: {
