@@ -253,6 +253,12 @@ export function SmartLabelScanner({ onApply }: SmartLabelScannerProps) {
         : codes;
       if (barcode) setCodes(nextCodes);
 
+      if (ocr.status === 'error' && nextCodes.length === 0) {
+        setErrorMsg(ocr.errorMessage ?? 'Não foi possível ler a etiqueta. Tente outra foto ou preencha manualmente.');
+        setUiState('recoverable_error');
+        return;
+      }
+
       await runInterpretationAndMatch(nextCodes, ocr);
     } catch (err) {
       setOcrProgress(null);
