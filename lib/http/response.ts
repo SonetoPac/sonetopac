@@ -1,3 +1,4 @@
+import { unstable_rethrow } from 'next/navigation';
 import { NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 import { AppError, isAppError } from '@/lib/errors';
@@ -49,6 +50,8 @@ export function jsonError(
   err: unknown,
   requestId = createCorrelationId()
 ): NextResponse<ApiErrorBody> {
+  unstable_rethrow(err);
+
   if (isAppError(err)) {
     const headers: Record<string, string> = { ...NO_STORE_HEADERS };
     if (
