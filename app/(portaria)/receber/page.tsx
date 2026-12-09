@@ -16,6 +16,8 @@ import {
   Textarea,
 } from '@/components/ui';
 import { BarcodeScanner } from '@/components/shared/BarcodeScanner';
+import { SmartLabelScanner, type SmartLabelApplyPayload } from '@/components/shared/SmartLabelScanner';
+import { SMART_LABELS_ENABLED } from '@/lib/smart-labels/types';
 import { saveDraft } from '@/lib/offline/drafts';
 import { useToast } from '@/providers/ToastProvider';
 
@@ -55,6 +57,34 @@ export default function ReceberPage() {
   const [submitting, setSubmitting] = useState(false);
   const [createdPkg, setCreatedPkg] = useState<{ id: string; protocol: string } | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [manualEdits, setManualEdits] = useState<Set<string>>(() => new Set());
+
+  function markManual(field: string) {
+    setManualEdits((prev) => {
+      if (prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.add(field);
+      return next;
+    });
+  }
+
+  function handleSmartApply(payload: SmartLabelApplyPayload) {
+    if (payload.trackingCode && !manualEdits.has('trackingCode')) {
+      setTrackingCode(payload.trackingCode);
+    }
+    if (payload.carrier && !manualEdits.has('carrier')) {
+      setCarrier(payload.carrier);
+    }
+    if (payload.recipientName && !manualEdits.has('recipientName')) {
+      setRecipientName(payload.recipientName);
+    }
+    if (payload.apartmentId && !manualEdits.has('apartmentId')) {
+      setApartmentId(payload.apartmentId);
+    }
+    if (payload.residentId && !manualEdits.has('residentId')) {
+      setResidentId(payload.residentId);
+    }
+  }
 
   const { data: me } = useQuery({
     queryKey: ['me'],
@@ -219,6 +249,7 @@ export default function ReceberPage() {
     setPhotoIds([]);
     setPreviews([]);
     setIdempotencyKey(crypto.randomUUID());
+    setManualEdits(new Set());
   }
 
   if (createdPkg) {
@@ -251,6 +282,7 @@ export default function ReceberPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">Nova Encomenda</h1>
+      {SMART_LABELS_ENABLED && <SmartLabelScanner onApply={handleSmartApply} />}
       {apts.isError ? (
         <ErrorState title="Erro ao carregar apartamentos" onRetry={() => apts.refetch()} />
       ) : (
@@ -317,6 +349,7 @@ export default function ReceberPage() {
               <Input
                 value={recipientName}
                 onChange={(e) => {
+                  markManual('recipientName');
                   setRecipientName(e.target.value);
                   if (residentId) setResidentId('');
                 }}
