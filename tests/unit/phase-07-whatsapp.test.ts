@@ -2,6 +2,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { resetEnvCache } from '@/lib/env';
 import { redactSensitive } from '@/lib/logger';
 import { WhatsAppCloudApiAdapter } from '@/integrations/whatsapp/cloud-api.adapter';
+import {
+  PACKAGE_ARRIVED_TEMPLATE,
+  renderPackageArrivedPreview,
+} from '@/integrations/whatsapp/templates';
 
 describe('Phase 07 — WHATSAPP_KEY support & credential verification', () => {
   const originalEnv = { ...process.env };
@@ -47,5 +51,10 @@ describe('Phase 07 — WHATSAPP_KEY support & credential verification', () => {
     expect(res.hasToken).toBe(true);
     expect(res.apiReachable).toBe(true);
     expect(res.details).toBe('SonetoPac App');
+  });
+
+  it('defines PACKAGE_ARRIVED_TEMPLATE with Sua encomenda chegou!{{nome}}', () => {
+    expect(PACKAGE_ARRIVED_TEMPLATE.components[1].text).toBe('Sua encomenda chegou!{{nome}}');
+    expect(renderPackageArrivedPreview('Maria')).toBe('Sua encomenda chegou!Maria');
   });
 });

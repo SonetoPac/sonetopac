@@ -65,6 +65,27 @@ export default function NotificacoesAdminPage() {
     },
   });
 
+  const templateMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ submitted: boolean; details?: string }>('/api/admin/whatsapp/template', {
+        method: 'POST',
+      }),
+    onSuccess: (res) => {
+      toast({
+        variant: res.submitted ? 'success' : 'warning',
+        title: res.submitted ? 'Modelo submetido na Meta' : 'Atenção',
+        description: res.details,
+      });
+    },
+    onError: (err) => {
+      toast({
+        variant: 'error',
+        title: 'Erro ao submeter modelo',
+        description: err instanceof HttpClientError ? err.message : 'Verifique WHATSAPP_BUSINESS_ACCOUNT_ID.',
+      });
+    },
+  });
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
@@ -101,6 +122,25 @@ export default function NotificacoesAdminPage() {
             )}
           </div>
         )}
+      </Card>
+
+      <Card className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <p className="font-semibold text-sm">Modelo de Mensagem WhatsApp</p>
+            <p className="text-xs text-[var(--fg-muted)] font-mono mt-1">
+              Sua encomenda chegou!{'{{nome}}'}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={templateMutation.isPending}
+            onClick={() => templateMutation.mutate()}
+          >
+            Submeter na Meta
+          </Button>
+        </div>
       </Card>
 
       {isLoading ? (

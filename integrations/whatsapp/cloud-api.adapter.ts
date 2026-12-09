@@ -4,6 +4,7 @@ import type {
   WhatsAppSendOutcome,
 } from '@/integrations/whatsapp/port';
 import { getEnv } from '@/lib/env';
+import { PACKAGE_ARRIVED_TEMPLATE } from '@/integrations/whatsapp/templates';
 
 export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
   async verifyCredentials(): Promise<{
@@ -75,6 +76,60 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         hasWebhookSecret,
         apiReachable: false,
         details: 'Erro de rede ou timeout ao contatar a Graph API.',
+      };
+    }
+  }
+
+  async createPackageArrivedTemplate(): Promise<{
+    submitted: boolean;
+    status?: number;
+    templateId?: string;
+    details?: string;
+  }> {
+    const env = getEnv();
+    const accessToken = env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_KEY;
+    if (!accessToken || !env.WHATSAPP_BUSINESS_ACCOUNT_ID) {
+      return {
+        submitted: false,
+        details: 'Configure WHATSAPP_KEY e WHATSAPP_BUSINESS_ACCOUNT_ID para submeter o template na Meta.',
+      };
+    }
+
+    try {
+      const res = await fetch(
+        `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${env.WHATSAPP_BUSINESS_ACCOUNT_ID}/message_templates`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            ...PACKAGE_ARRIVED_TEMPLATE,
+            name: env.WHATSAPP_TEMPLATE_NAME,
+            language: env.WHATSAPP_TEMPLATE_LANGUAGE,
+          }),
+          signal: AbortSignal.timeout(15_000),
+        }
+      );
+      const data = (await res.json()) as { id?: string; error?: { message?: string } };
+      if (!res.ok) {
+        return {
+          submitted: false,
+          status: res.status,
+          details: data.error?.message ?? `Graph API retornou HTTP ${res.status}`,
+        };
+      }
+      return {
+        submitted: true,
+        status: res.status,
+        templateId: data.id,
+        details: 'Template submetido para aprovação na Meta.',
+      };
+    } catch {
+      return {
+        submitted: false,
+        details: 'Erro de rede ou timeout ao submeter template na Meta.',
       };
     }
   }
@@ -158,9 +213,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
               {
                 type: 'body',
                 parameters: [
-                  { type: 'text', text: input.recipientName },
-                  { type: 'text', text: input.apartmentLabel },
-                  { type: 'text', text: input.protocol },
+                  { type: 'text', parameter_name: 'nome', text: input.recipientName },
                 ],
               },
             ],
