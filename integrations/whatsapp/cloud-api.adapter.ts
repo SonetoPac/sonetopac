@@ -11,6 +11,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     configured: boolean;
     hasToken: boolean;
     hasPhoneNumberId: boolean;
+    hasBusinessAccountId: boolean;
     hasWebhookSecret: boolean;
     apiReachable: boolean;
     status?: number;
@@ -18,8 +19,11 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
   }> {
     const env = getEnv();
     const accessToken = env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_KEY;
+    const phoneNumberId = env.WHATSAPP_PHONE_NUMBER_ID || env.WHATSAPP_NUMBER;
+    const businessAccountId = env.WHATSAPP_BUSINESS_ACCOUNT_ID || env.WHATSAPP_IDENTIFICATION;
     const hasToken = Boolean(accessToken);
-    const hasPhoneNumberId = Boolean(env.WHATSAPP_PHONE_NUMBER_ID);
+    const hasPhoneNumberId = Boolean(phoneNumberId);
+    const hasBusinessAccountId = Boolean(businessAccountId);
     const hasWebhookSecret = Boolean(env.WHATSAPP_APP_SECRET);
 
     if (!accessToken) {
@@ -27,6 +31,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         configured: false,
         hasToken,
         hasPhoneNumberId,
+        hasBusinessAccountId,
         hasWebhookSecret,
         apiReachable: false,
         details: 'WHATSAPP_KEY / WHATSAPP_ACCESS_TOKEN não configurada.',
@@ -34,7 +39,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     }
 
     const endpoint = hasPhoneNumberId
-      ? `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${env.WHATSAPP_PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,quality_rating`
+      ? `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`
       : `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/me?fields=id,name`;
 
     try {
@@ -48,6 +53,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
           configured: hasToken && hasPhoneNumberId,
           hasToken,
           hasPhoneNumberId,
+          hasBusinessAccountId,
           hasWebhookSecret,
           apiReachable: false,
           status: res.status,
@@ -63,6 +69,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         configured: hasToken && hasPhoneNumberId,
         hasToken,
         hasPhoneNumberId,
+        hasBusinessAccountId,
         hasWebhookSecret,
         apiReachable: true,
         status: res.status,
@@ -73,6 +80,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         configured: hasToken && hasPhoneNumberId,
         hasToken,
         hasPhoneNumberId,
+        hasBusinessAccountId,
         hasWebhookSecret,
         apiReachable: false,
         details: 'Erro de rede ou timeout ao contatar a Graph API.',
@@ -88,16 +96,18 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
   }> {
     const env = getEnv();
     const accessToken = env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_KEY;
-    if (!accessToken || !env.WHATSAPP_BUSINESS_ACCOUNT_ID) {
+    const businessAccountId = env.WHATSAPP_BUSINESS_ACCOUNT_ID || env.WHATSAPP_IDENTIFICATION;
+    if (!accessToken || !businessAccountId) {
       return {
         submitted: false,
-        details: 'Configure WHATSAPP_KEY e WHATSAPP_BUSINESS_ACCOUNT_ID para submeter o template na Meta.',
+        details:
+          'Configure WHATSAPP_ACCESS_TOKEN/WHATSAPP_KEY e WHATSAPP_BUSINESS_ACCOUNT_ID/WHATSAPP_IDENTIFICATION para submeter o template na Meta.',
       };
     }
 
     try {
       const res = await fetch(
-        `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${env.WHATSAPP_BUSINESS_ACCOUNT_ID}/message_templates`,
+        `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${businessAccountId}/message_templates`,
         {
           method: 'POST',
           headers: {
@@ -137,7 +147,8 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
   async sendPackageArrived(input: SendPackageNotificationInput): Promise<WhatsAppSendOutcome> {
     const env = getEnv();
     const accessToken = env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_KEY;
-    if (!accessToken || !env.WHATSAPP_PHONE_NUMBER_ID) {
+    const phoneNumberId = env.WHATSAPP_PHONE_NUMBER_ID || env.WHATSAPP_NUMBER;
+    if (!accessToken || !phoneNumberId) {
       return {
         kind: 'PERMANENT_ERROR',
         code: 'MISSING_CREDENTIALS',
@@ -145,7 +156,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
       };
     }
 
-    const baseUrl = `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${env.WHATSAPP_PHONE_NUMBER_ID}`;
+    const baseUrl = `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${phoneNumberId}`;
 
     try {
       // 1. Upload media to Meta Graph API

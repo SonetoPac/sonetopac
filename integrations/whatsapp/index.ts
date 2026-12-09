@@ -9,9 +9,10 @@ const cloudApi = new WhatsAppCloudApiAdapter();
 export function getWhatsAppAdapter(): WhatsAppAdapter {
   const env = getEnv();
   const hasToken = Boolean(env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_KEY);
+  const hasPhoneNumberId = Boolean(env.WHATSAPP_PHONE_NUMBER_ID || env.WHATSAPP_NUMBER);
   if (
     (env.WHATSAPP_ADAPTER === 'cloud_api' && env.WHATSAPP_ENABLED) ||
-    (env.NODE_ENV === 'production' && hasToken && Boolean(env.WHATSAPP_PHONE_NUMBER_ID))
+    (env.NODE_ENV === 'production' && hasToken && hasPhoneNumberId)
   ) {
     return cloudApi;
   }
