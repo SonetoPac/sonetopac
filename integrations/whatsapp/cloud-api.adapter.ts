@@ -177,7 +177,9 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
               {
                 type: 'body',
                 parameters: [
-                  { type: 'text', parameter_name: 'nome', text: input.recipientName },
+                  { type: 'text', text: input.recipientName },
+                  { type: 'text', text: input.apartmentLabel },
+                  { type: 'text', text: input.protocol },
                 ],
               },
             ],
@@ -234,11 +236,14 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     toPhoneE164: string;
     templateName: string;
     templateLanguage: string;
-    recipientName?: string;
+    parameters?: string[];
+    imageUrl?: string;
+    caption?: string;
   }): Promise<{
     sent: boolean;
     status?: number;
     messageId?: string;
+    imageMessageId?: string;
     details?: string;
   }> {
     const env = getEnv();
@@ -248,37 +253,37 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
       return { sent: false, details: 'Credenciais do WhatsApp não configuradas.' };
     }
 
+    const to = input.toPhoneE164.replace('+', '');
+    const baseUrl = `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${phoneNumberId}/messages`;
+
     const templateObj: Record<string, unknown> = {
       name: input.templateName,
       language: { code: input.templateLanguage },
     };
-    if (input.recipientName) {
+    if (input.parameters && input.parameters.length > 0) {
       templateObj.components = [
         {
           type: 'body',
-          parameters: [{ type: 'text', parameter_name: 'nome', text: input.recipientName }],
+          parameters: input.parameters.map((text) => ({ type: 'text', text })),
         },
       ];
     }
 
     try {
-      const res = await fetch(
-        `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${phoneNumberId}/messages`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            to: input.toPhoneE164.replace('+', ''),
-            type: 'template',
-            template: templateObj,
-          }),
-          signal: AbortSignal.timeout(15_000),
-        }
-      );
+      const res = await fetch(baseUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to,
+          type: 'template',
+          template: templateObj,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
       const data = (await res.json()) as {
         messages?: Array<{ id?: string }>;
         error?: { message?: string };
@@ -290,10 +295,37 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
           details: data.error?.message ?? `Graph API retornou HTTP ${res.status}`,
         };
       }
+
+      let imageMessageId: string | undefined;
+      if (input.imageUrl) {
+        const imgRes = await fetch(baseUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to,
+            type: 'image',
+            image: {
+              link: input.imageUrl,
+              ...(input.caption ? { caption: input.caption } : {}),
+            },
+          }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (imgRes.ok) {
+          const imgData = (await imgRes.json()) as { messages?: Array<{ id?: string }> };
+          imageMessageId = imgData.messages?.[0]?.id;
+        }
+      }
+
       return {
         sent: true,
         status: res.status,
         messageId: data.messages?.[0]?.id,
+        imageMessageId,
       };
     } catch {
       return { sent: false, details: 'Erro de rede ou timeout ao enviar mensagem.' };

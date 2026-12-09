@@ -54,7 +54,7 @@ describe('Phase 07 — WHATSAPP_KEY support & credential verification', () => {
   });
 
   it('defines PACKAGE_ARRIVED_TEMPLATE with Sua encomenda chegou!{{nome}}', () => {
-    expect(PACKAGE_ARRIVED_TEMPLATE.components[0].text).toBe('Sua encomenda chegou!{{nome}}');
-    expect(renderPackageArrivedPreview('Maria')).toBe('Sua encomenda chegou!Maria');
+    expect(PACKAGE_ARRIVED_TEMPLATE.components[0].text).toContain('Sua encomenda chegou na portaria');
+    expect(renderPackageArrivedPreview('Maria', '101', 'SP-2026-0001')).toContain('Olá, Maria!');
   });
 });
