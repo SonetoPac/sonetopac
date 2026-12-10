@@ -2,6 +2,8 @@ import { jsonError, jsonSuccess } from '@/lib/http/response';
 import { createCorrelationId } from '@/lib/logger';
 import { requireAdmin } from '@/modules/auth/session';
 import { getWhatsAppCloudApi } from '@/integrations/whatsapp';
+import { AppError } from '@/lib/errors';
+import { assertSameOrigin } from '@/lib/security/csrf';
 import {
   PACKAGE_ARRIVED_TEMPLATE,
   renderPackageArrivedPreview,
@@ -24,12 +26,16 @@ export async function GET() {
   }
 }
 
-export async function POST() {
+export async function POST(request: Request) {
   const requestId = createCorrelationId();
   try {
+    assertSameOrigin(request);
     await requireAdmin();
     const result = await getWhatsAppCloudApi().createPackageArrivedTemplate();
-    return jsonSuccess(result, result.submitted ? 201 : 400, requestId);
+    if (!result.submitted) {
+      throw new AppError('BAD_REQUEST', result.details ?? 'A Meta recusou o modelo.');
+    }
+    return jsonSuccess(result, 201, requestId);
   } catch (err) {
     return jsonError(err, requestId);
   }

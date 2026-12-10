@@ -99,6 +99,16 @@ export default function NotificacoesAdminPage() {
     },
   });
 
+  const templateMutation = useMutation({
+    mutationFn: () => apiFetch('/api/admin/whatsapp/template', { method: 'POST' }),
+    onSuccess: () => toast({ variant: 'success', title: 'Modelo enviado para análise da Meta' }),
+    onError: (err) => toast({
+      variant: 'error',
+      title: 'Falha na submissão do modelo',
+      description: err instanceof HttpClientError ? err.message : 'Tente novamente.',
+    }),
+  });
+
   function handleTestSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     testMutation.mutate(new FormData(event.currentTarget));
@@ -153,9 +163,19 @@ export default function NotificacoesAdminPage() {
       </Card>
 
       <Card className="space-y-3">
-        <p className="font-semibold text-sm">
-          Modelo {PACKAGE_ARRIVED_TEMPLATE.name} · {PACKAGE_ARRIVED_TEMPLATE.language}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-semibold text-sm">
+            Modelo {PACKAGE_ARRIVED_TEMPLATE.name} · {PACKAGE_ARRIVED_TEMPLATE.language}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={templateMutation.isPending}
+            onClick={() => templateMutation.mutate()}
+          >
+            Enviar modelo para análise
+          </Button>
+        </div>
         <p className="text-sm text-[var(--fg-muted)]">{renderPackageArrivedPreview()}</p>
         <form className="space-y-3" onSubmit={handleTestSubmit}>
           <div className="grid gap-2 sm:grid-cols-3">
