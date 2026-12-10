@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import SignaturePad from 'signature_pad';
-import { Eraser, CheckCircle2 } from 'lucide-react';
+import { Camera, Eraser, CheckCircle2, Maximize2, X } from 'lucide-react';
 import { apiFetch, HttpClientError } from '@/lib/http/client';
 import { uploadWithProgress } from '@/lib/http/upload';
 import {
@@ -28,6 +28,7 @@ interface PackageItem {
   residentId?: string;
   apartmentId: string;
   apartmentSnapshot: { block?: string; number: string };
+  photoIds?: string[];
 }
 
 type ReceiverType = 'RECIPIENT' | 'RESIDENT' | 'EMPLOYEE' | 'AUTHORIZED_THIRD_PARTY';
@@ -46,6 +47,8 @@ export default function RetirarPage() {
   const [receiverType, setReceiverType] = useState<ReceiverType>('RECIPIENT');
   const [authorizationEvidence, setAuthorizationEvidence] = useState('');
   const [signatureMode, setSignatureMode] = useState(false);
+  const [photoPackage, setPhotoPackage] = useState<PackageItem | null>(null);
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [uploadStage, setUploadStage] = useState<{ percent: number; label: string } | null>(null);
   const { isOffline } = useConnectivity();
@@ -53,6 +56,13 @@ export default function RetirarPage() {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const padRef = useRef<SignaturePad | null>(null);
+  const photoDialogRef = useRef<HTMLDialogElement | null>(null);
+  const activePhotoId = photoPackage?.photoIds?.[activePhotoIndex];
+
+  useEffect(() => {
+    const dialog = photoDialogRef.current;
+    if (photoPackage && dialog && !dialog.open) dialog.showModal();
+  }, [photoPackage]);
 
   useEffect(() => {
     if (!signatureMode || !canvasRef.current) return;
@@ -265,7 +275,7 @@ export default function RetirarPage() {
         ) : !data?.items.length ? (
           <EmptyState title="Nenhuma encomenda aguardando retirada" />
         ) : (
-          <div className="space-y-2 max-h-64 overflow-y-auto">
+          <div className="max-h-[min(55vh,32rem)] space-y-2 overflow-y-auto p-1">
             {data.items
               .filter(
                 (pkg) =>
@@ -278,32 +288,106 @@ export default function RetirarPage() {
                 const disabledOtherUnit = Boolean(
                   selectedAptId && pkg.apartmentId !== selectedAptId
                 );
+                const photoId = pkg.photoIds?.[0];
+                const selected = selectedIds.includes(pkg._id);
                 return (
-                  <label
+                  <div
                     key={pkg._id}
-                    className={`flex items-center gap-3 p-2 rounded-xl border border-[var(--border)] min-h-[44px] ${
-                      disabledOtherUnit ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
+                    className={`flex items-center gap-3 rounded-xl border p-2.5 ${
+                      selected ? 'border-[var(--primary)] bg-[var(--surface-muted)]' : 'border-[var(--border)]'
                     }`}
                   >
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.includes(pkg._id)}
-                      disabled={disabledOtherUnit}
-                      onChange={() => togglePackage(pkg._id)}
-                    />
-                    <div className="text-sm">
-                      <p className="font-semibold">
-                        {pkg.apartmentSnapshot.block ? `${pkg.apartmentSnapshot.block} - ` : ''}
-                        {pkg.apartmentSnapshot.number} • {pkg.recipientName}
-                      </p>
-                      <p className="text-xs text-[var(--fg-muted)]">{pkg.protocol}</p>
-                    </div>
-                  </label>
+                    {photoId ? (
+                      <button
+                        type="button"
+                        aria-label={`Ampliar foto da encomenda ${pkg.protocol}`}
+                        aria-haspopup="dialog"
+                        onClick={() => {
+                          setPhotoPackage(pkg);
+                          setActivePhotoIndex(0);
+                        }}
+                        className="relative h-20 w-24 shrink-0 overflow-hidden rounded-lg bg-[var(--surface-muted)] sm:h-24 sm:w-32"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element -- Serve authenticated media directly. */}
+                        <img src={`/api/media/${photoId}`} alt="" loading="lazy"
+                          className="h-full w-full object-contain" />
+                        <span className="absolute bottom-1 right-1 flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-1 text-xs text-white">
+                          {(pkg.photoIds?.length ?? 0) > 1 && pkg.photoIds?.length}
+                          <Maximize2 size={14} aria-hidden="true" />
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="flex h-20 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-lg bg-[var(--surface-muted)] text-xs text-[var(--fg-muted)] sm:h-24 sm:w-32">
+                        <Camera size={19} aria-hidden="true" />
+                        Sem foto
+                      </div>
+                    )}
+                    <label className={`flex min-h-[44px] min-w-0 flex-1 items-center gap-3 ${
+                      disabledOtherUnit ? 'cursor-not-allowed opacity-45' : 'cursor-pointer'
+                    }`}>
+                      <span className="min-w-0 flex-1 space-y-0.5 break-words text-sm">
+                        <span className="block font-semibold">{pkg.recipientName}</span>
+                        <span className="block text-xs">
+                          Apto. {[pkg.apartmentSnapshot.block, pkg.apartmentSnapshot.number].filter(Boolean).join(' - ')}
+                        </span>
+                        <span className="block text-xs text-[var(--fg-muted)]">{pkg.protocol}</span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="h-5 w-5 shrink-0 accent-[var(--primary)]"
+                        checked={selected}
+                        disabled={disabledOtherUnit}
+                        onChange={() => togglePackage(pkg._id)}
+                      />
+                    </label>
+                  </div>
                 );
               })}
           </div>
         )}
       </Card>
+
+      <dialog
+        ref={photoDialogRef}
+        aria-labelledby="pickup-photo-title"
+        onClose={() => setPhotoPackage(null)}
+        className="m-auto max-h-[92dvh] w-[calc(100%_-_1.5rem)] max-w-3xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] shadow-2xl backdrop:bg-black/65"
+      >
+        {photoPackage && activePhotoId && (
+          <>
+            <header className="flex items-start justify-between gap-3 p-4">
+              <div className="min-w-0 break-words">
+                <h2 id="pickup-photo-title" className="font-bold">{photoPackage.recipientName}</h2>
+                <p className="text-sm text-[var(--fg-muted)]">
+                  Apto. {[photoPackage.apartmentSnapshot.block, photoPackage.apartmentSnapshot.number].filter(Boolean).join(' - ')}
+                  {' · '}{photoPackage.protocol}
+                </p>
+              </div>
+              <Button type="button" variant="outline" aria-label="Fechar fotos" onClick={() => photoDialogRef.current?.close()}>
+                <X size={20} aria-hidden="true" />
+              </Button>
+            </header>
+            <div className="bg-neutral-950">
+              {/* eslint-disable-next-line @next/next/no-img-element -- Preserve the recorded photo without cropping. */}
+              <img
+                src={`/api/media/${activePhotoId}`}
+                alt={`Foto ${activePhotoIndex + 1} da encomenda ${photoPackage.protocol}`}
+                className="mx-auto max-h-[65dvh] w-full object-contain"
+              />
+            </div>
+            {(photoPackage.photoIds?.length ?? 0) > 1 && (
+              <div className="flex flex-wrap gap-2 p-4">
+                {photoPackage.photoIds?.map((id, index) => (
+                  <Button key={id} type="button" variant={index === activePhotoIndex ? 'primary' : 'outline'}
+                    aria-pressed={index === activePhotoIndex} onClick={() => setActivePhotoIndex(index)}>
+                    Foto {index + 1}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </dialog>
 
       <Card className="space-y-3">
         <p className="text-sm font-semibold">2. Identificação do recebedor</p>

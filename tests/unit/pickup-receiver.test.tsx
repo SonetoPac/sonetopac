@@ -21,14 +21,32 @@ it('fills the package recipient and shows the selected apartment’s residents a
     }
     return { items: [{
       _id: 'package-1', protocol: 'SP-2026-0001', recipientName: 'Destinatária Cadastrada',
-      apartmentId: 'unit-1', apartmentSnapshot: { number: '101' },
+      apartmentId: 'unit-1', apartmentSnapshot: { number: '101' }, photoIds: ['photo-1', 'photo-2'],
     }] };
   });
   const user = userEvent.setup();
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+    close: { configurable: true, value(this: HTMLDialogElement) {
+      this.open = false;
+      this.dispatchEvent(new Event('close'));
+    } },
+  });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><RetirarPage /></QueryClientProvider>);
 
-  await user.click(await screen.findByRole('checkbox', { name: /Destinatária Cadastrada/ }));
+  const photo = await screen.findByRole('button', { name: /Ampliar foto da encomenda SP-2026-0001/ });
+  expect(photo.querySelector('img')).toHaveAttribute('src', '/api/media/photo-1');
+  const packageCheckbox = screen.getByRole('checkbox', { name: /Destinatária Cadastrada/ });
+  await user.click(photo);
+  expect(screen.getByRole('dialog')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Foto 2' }));
+  expect(screen.getByRole('img', { name: 'Foto 2 da encomenda SP-2026-0001' }))
+    .toHaveAttribute('src', '/api/media/photo-2');
+  await user.click(screen.getByRole('button', { name: 'Fechar fotos' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(packageCheckbox).not.toBeChecked();
+  await user.click(packageCheckbox);
   expect(screen.getByRole('textbox', { name: 'Nome do destinatário' })).toHaveValue('Destinatária Cadastrada');
   expect(screen.getByRole('button', { name: 'Ir para assinatura' })).toBeEnabled();
 
