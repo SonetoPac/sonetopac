@@ -43,6 +43,9 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     apiReachable: boolean;
     sendAvailability?: 'AVAILABLE' | 'LIMITED' | 'BLOCKED';
     businessVerificationRequired?: boolean;
+    isOnBusinessApp?: boolean;
+    platformType?: string;
+    metaErrorCodes?: number[];
     status?: number;
     details?: string;
   }> {
@@ -68,7 +71,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     }
 
     const endpoint = hasPhoneNumberId
-      ? `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${phoneNumberId}?fields=display_phone_number,verified_name,health_status`
+      ? `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${phoneNumberId}?fields=display_phone_number,verified_name,health_status,is_on_biz_app,platform_type`
       : `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/me?fields=id,name`;
 
     try {
@@ -77,6 +80,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         signal: AbortSignal.timeout(10_000),
       }, accessToken);
       if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: { code?: number } } | null;
         return {
           configured: hasToken && hasPhoneNumberId,
           hasToken,
@@ -85,6 +89,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
           hasWebhookSecret,
           apiReachable: false,
           status: res.status,
+          metaErrorCodes: data?.error?.code ? [data.error.code] : undefined,
           details: `Graph API retornou HTTP ${res.status}`,
         };
       }
@@ -92,11 +97,16 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         display_phone_number?: string;
         verified_name?: string;
         name?: string;
+        is_on_biz_app?: boolean;
+        platform_type?: string;
         health_status?: {
           can_send_message?: 'AVAILABLE' | 'LIMITED' | 'BLOCKED';
           entities?: Array<{ errors?: Array<{ error_code?: number }> }>;
         };
       };
+      const metaErrorCodes = data.health_status?.entities?.flatMap(
+        (entity) => entity.errors?.flatMap((error) => error.error_code === undefined ? [] : [error.error_code]) ?? []
+      );
       return {
         configured: hasToken && hasPhoneNumberId,
         hasToken,
@@ -105,9 +115,10 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         hasWebhookSecret,
         apiReachable: true,
         sendAvailability: data.health_status?.can_send_message,
-        businessVerificationRequired: data.health_status?.entities?.some(
-          (entity) => entity.errors?.some((error) => error.error_code === 141010)
-        ),
+        businessVerificationRequired: metaErrorCodes?.includes(141010),
+        isOnBusinessApp: data.is_on_biz_app,
+        platformType: data.platform_type,
+        metaErrorCodes,
         status: res.status,
         details: data.verified_name || data.display_phone_number || data.name || 'Token válido',
       };
