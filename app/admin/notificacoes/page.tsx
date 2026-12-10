@@ -1,10 +1,16 @@
 'use client';
 
+import type { FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, HttpClientError } from '@/lib/http/client';
 import { getNotificationStatusMeta } from '@/lib/utils/labels';
-import { Button, Card, Badge, EmptyState, CardListSkeleton, ErrorState } from '@/components/ui';
+import { Button, Card, Badge, EmptyState, CardListSkeleton, ErrorState, Input } from '@/components/ui';
 import { useToast } from '@/providers/ToastProvider';
+import {
+  PACKAGE_ARRIVED_EXAMPLE,
+  PACKAGE_ARRIVED_TEMPLATE,
+  renderPackageArrivedPreview,
+} from '@/integrations/whatsapp/templates';
 
 interface NotificationItem {
   _id: string;
@@ -65,26 +71,34 @@ export default function NotificacoesAdminPage() {
     },
   });
 
-  const templateMutation = useMutation({
-    mutationFn: () =>
-      apiFetch<{ submitted: boolean; details?: string }>('/api/admin/whatsapp/template', {
+  const testMutation = useMutation({
+    mutationFn: (form: FormData) =>
+      apiFetch<{ messageId: string }>('/api/admin/whatsapp/test-send', {
         method: 'POST',
+        body: JSON.stringify({
+          toPhoneE164: form.get('phone'),
+          parameters: { nome: form.get('nome'), codigo: form.get('codigo') },
+        }),
       }),
-    onSuccess: (res) => {
+    onSuccess: () => {
       toast({
-        variant: res.submitted ? 'success' : 'warning',
-        title: res.submitted ? 'Modelo submetido na Meta' : 'Atenção',
-        description: res.details,
+        variant: 'success',
+        title: 'Mensagem de teste aceita pelo WhatsApp',
       });
     },
     onError: (err) => {
       toast({
         variant: 'error',
-        title: 'Erro ao submeter modelo',
-        description: err instanceof HttpClientError ? err.message : 'Verifique WHATSAPP_BUSINESS_ACCOUNT_ID.',
+        title: 'Falha no envio de teste',
+        description: err instanceof HttpClientError ? err.message : 'Tente novamente.',
       });
     },
   });
+
+  function handleTestSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    testMutation.mutate(new FormData(event.currentTarget));
+  }
 
   return (
     <div className="space-y-4">
@@ -117,6 +131,9 @@ export default function NotificacoesAdminPage() {
             <Badge variant={statusQuery.data.apiReachable ? 'success' : 'error'}>
               {statusQuery.data.apiReachable ? 'Graph API conectada' : 'Graph API indisponível'}
             </Badge>
+            <Badge variant={statusQuery.data.hasWebhookSecret ? 'success' : 'warning'}>
+              {statusQuery.data.hasWebhookSecret ? 'Chave do webhook configurada' : 'Chave do webhook ausente'}
+            </Badge>
             {statusQuery.data.details && (
               <span className="text-[var(--fg-muted)]">{statusQuery.data.details}</span>
             )}
@@ -124,23 +141,35 @@ export default function NotificacoesAdminPage() {
         )}
       </Card>
 
-      <Card className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <p className="font-semibold text-sm">Modelo de Mensagem WhatsApp</p>
-            <p className="text-xs text-[var(--fg-muted)] font-mono mt-1">
-              Sua encomenda chegou!{'{{nome}}'}
-            </p>
+      <Card className="space-y-3">
+        <p className="font-semibold text-sm">
+          Modelo {PACKAGE_ARRIVED_TEMPLATE.name} · {PACKAGE_ARRIVED_TEMPLATE.language}
+        </p>
+        <p className="text-sm text-[var(--fg-muted)]">{renderPackageArrivedPreview()}</p>
+        <form className="space-y-3" onSubmit={handleTestSubmit}>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <label className="space-y-1 text-sm">
+              <span>Número com DDI</span>
+              <Input name="phone" type="tel" placeholder="+5584999999999" required />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span>Nome de teste</span>
+              <Input name="nome" defaultValue={PACKAGE_ARRIVED_EXAMPLE.nome} maxLength={120} required />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span>Protocolo de teste</span>
+              <Input name="codigo" defaultValue={PACKAGE_ARRIVED_EXAMPLE.codigo} maxLength={120} required />
+            </label>
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            loading={templateMutation.isPending}
-            onClick={() => templateMutation.mutate()}
-          >
-            Submeter na Meta
+          <Button size="sm" variant="outline" type="submit" loading={testMutation.isPending}>
+            Enviar mensagem de teste
           </Button>
-        </div>
+          {testMutation.data?.messageId && (
+            <p className="break-all text-xs text-[var(--fg-muted)]" role="status">
+              ID da mensagem {testMutation.data.messageId}
+            </p>
+          )}
+        </form>
       </Card>
 
       {isLoading ? (

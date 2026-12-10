@@ -14,7 +14,7 @@ export async function GET() {
     return jsonSuccess(
       {
         template: PACKAGE_ARRIVED_TEMPLATE,
-        preview: renderPackageArrivedPreview('Maria'),
+        preview: renderPackageArrivedPreview(),
       },
       200,
       requestId

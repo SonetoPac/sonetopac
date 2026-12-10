@@ -1,18 +1,20 @@
 import crypto from 'node:crypto';
 import {
-  MediaAssetModel,
   NotificationAttemptModel,
   NotificationModel,
   OutboxEventModel,
   PackageModel,
   ResidentModel,
 } from '@/modules/models';
-import { getStorageAdapter } from '@/integrations/storage';
 import { getWhatsAppAdapter } from '@/integrations/whatsapp';
+import {
+  LEGACY_PICKUP_REMINDER_TEMPLATE,
+  PACKAGE_ARRIVED_TEMPLATE,
+} from '@/integrations/whatsapp/templates';
 
 const LEASE_MS = 60_000;
 
-export async function processOutboxBatch(limit = 10): Promise<{
+export async function processOutboxBatch(limit = 10, dedupeKey?: string): Promise<{
   claimed: number;
   completed: number;
   failed: number;
@@ -30,6 +32,7 @@ export async function processOutboxBatch(limit = 10): Promise<{
 
     const event = await OutboxEventModel.findOneAndUpdate(
       {
+        ...(dedupeKey ? { dedupeKey } : {}),
         $or: [
           { status: 'PENDING', nextAttemptAt: { $lte: now } },
           { status: 'PROCESSING', leaseUntil: { $lte: now } },
@@ -85,38 +88,35 @@ export async function processOutboxBatch(limit = 10): Promise<{
       continue;
     }
 
-    const firstPhotoId = pkg.photoIds?.[0];
-    const asset = firstPhotoId ? await MediaAssetModel.findById(firstPhotoId).lean() : null;
-    if (!asset) {
+    // Upgrade queued arrival notices, including retries created before the template change.
+    const isArrival = notification.purpose === 'PACKAGE_ARRIVED';
+    const templateName = isArrival
+      ? PACKAGE_ARRIVED_TEMPLATE.name
+      : notification.templateName === PACKAGE_ARRIVED_TEMPLATE.name
+        ? LEGACY_PICKUP_REMINDER_TEMPLATE
+        : notification.templateName;
+    const templateLanguage = isArrival ? PACKAGE_ARRIVED_TEMPLATE.language : notification.templateLanguage;
+    if (templateName !== notification.templateName || templateLanguage !== notification.templateLanguage) {
       await NotificationModel.updateOne(
         { _id: notification._id },
-        { $set: { status: 'FAILED', lastErrorMessage: 'Foto da encomenda ausente' } }
+        { $set: { templateName, templateLanguage } }
       );
-      await OutboxEventModel.updateOne(
-        { _id: event._id, claimToken },
-        { $set: { status: 'FAILED', lastError: 'Missing photo asset' } }
-      );
-      failed += 1;
-      continue;
     }
 
-    const storage = getStorageAdapter();
-    const photoBuffer = await storage.getObjectBuffer(asset.objectKey);
-    const aptLabel = pkg.apartmentSnapshot.block
-      ? `${pkg.apartmentSnapshot.block} - ${pkg.apartmentSnapshot.number}`
-      : pkg.apartmentSnapshot.number;
-
     const adapter = getWhatsAppAdapter();
-    const outcome = await adapter.sendPackageArrived({
+    const message = {
       toPhoneE164: resident.phoneE164!,
       recipientName: resident.name,
-      apartmentLabel: aptLabel,
       protocol: pkg.protocol,
-      photoBuffer,
-      photoMimeType: asset.mimeType,
-      templateName: notification.templateName,
-      templateLanguage: notification.templateLanguage,
-    });
+    };
+    const outcome = isArrival
+      ? await adapter.sendPackageArrived(message)
+      : await adapter.sendPickupReminder({
+          ...message,
+          apartmentLabel: [pkg.apartmentSnapshot.block, pkg.apartmentSnapshot.number].filter(Boolean).join(' - '),
+          templateName,
+          templateLanguage,
+        });
 
     await NotificationAttemptModel.create({
       condominiumId: notification.condominiumId,

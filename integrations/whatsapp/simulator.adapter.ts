@@ -19,4 +19,8 @@ export class WhatsAppSimulatorAdapter implements WhatsAppAdapter {
       providerMessageId: `wamid.sim.${crypto.randomUUID()}`,
     };
   }
+
+  async sendPickupReminder(): Promise<WhatsAppSendOutcome> {
+    return this.sendPackageArrived();
+  }
 }

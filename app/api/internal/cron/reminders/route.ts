@@ -5,6 +5,10 @@ import { jsonError, jsonSuccess } from '@/lib/http/response';
 import { createCorrelationId } from '@/lib/logger';
 import { timingSafeEqualStrings } from '@/lib/security/crypto';
 import {
+  LEGACY_PICKUP_REMINDER_TEMPLATE,
+  PACKAGE_ARRIVED_TEMPLATE,
+} from '@/integrations/whatsapp/templates';
+import {
   NotificationModel,
   OutboxEventModel,
   PackageModel,
@@ -53,7 +57,10 @@ export async function GET(request: Request) {
             packageId: pkg._id,
             residentId: resident._id,
             purpose: 'PICKUP_REMINDER',
-            templateName: env.WHATSAPP_TEMPLATE_NAME,
+            templateName:
+              env.WHATSAPP_TEMPLATE_NAME === PACKAGE_ARRIVED_TEMPLATE.name
+                ? LEGACY_PICKUP_REMINDER_TEMPLATE
+                : env.WHATSAPP_TEMPLATE_NAME,
             templateLanguage: env.WHATSAPP_TEMPLATE_LANGUAGE,
             status: 'PENDING',
             dedupeKey,

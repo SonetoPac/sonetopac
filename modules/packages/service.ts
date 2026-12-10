@@ -4,6 +4,7 @@ import { withTransaction } from '@/lib/db/transaction';
 import { allocateProtocol } from '@/lib/protocol';
 import { checkIdempotency, saveIdempotency } from '@/lib/idempotency';
 import { AppError } from '@/lib/errors';
+import { PACKAGE_ARRIVED_TEMPLATE } from '@/integrations/whatsapp/templates';
 import {
   ApartmentModel,
   AuditLogModel,
@@ -31,6 +32,14 @@ export const createPackageSchema = z.object({
   notes: z.string().trim().max(500).optional(),
 });
 
+interface ReceivePackageResponse {
+  id: string;
+  protocol: string;
+  status: string;
+  receivedAt: Date | string;
+  qrToken: string;
+}
+
 export async function receivePackage(
   auth: AuthContext,
   rawInput: unknown,
@@ -39,7 +48,7 @@ export async function receivePackage(
 ) {
   const input = createPackageSchema.parse(rawInput);
 
-  const idem = await checkIdempotency({
+  const idem = await checkIdempotency<ReceivePackageResponse>({
     condominiumId: auth.condominiumId,
     operation: 'CREATE_PACKAGE',
     actorId: auth.userId,
@@ -200,8 +209,8 @@ export async function receivePackage(
             packageId: pkg._id,
             residentId: resident._id,
             purpose: 'PACKAGE_ARRIVED',
-            templateName: 'sonetopac_encomenda_recebida',
-            templateLanguage: 'pt_BR',
+            templateName: PACKAGE_ARRIVED_TEMPLATE.name,
+            templateLanguage: PACKAGE_ARRIVED_TEMPLATE.language,
             status: 'PENDING',
             dedupeKey,
           },

@@ -3,6 +3,7 @@ import { resetEnvCache } from '@/lib/env';
 import { redactSensitive } from '@/lib/logger';
 import { WhatsAppCloudApiAdapter } from '@/integrations/whatsapp/cloud-api.adapter';
 import {
+  PACKAGE_ARRIVED_EXAMPLE,
   PACKAGE_ARRIVED_TEMPLATE,
   renderPackageArrivedPreview,
 } from '@/integrations/whatsapp/templates';
@@ -53,8 +54,63 @@ describe('Phase 07 — WHATSAPP_KEY support & credential verification', () => {
     expect(res.details).toBe('SonetoPac App');
   });
 
-  it('defines PACKAGE_ARRIVED_TEMPLATE with Sua encomenda chegou!{{nome}}', () => {
-    expect(PACKAGE_ARRIVED_TEMPLATE.components[0].text).toContain('Sua encomenda chegou na portaria');
-    expect(renderPackageArrivedPreview('Maria', '101', 'SP-2026-0001')).toContain('Olá, Maria!');
+  it('renders the approved named template with its example values', () => {
+    expect(PACKAGE_ARRIVED_TEMPLATE).toMatchObject({
+      name: 'pacote',
+      language: 'pt_BR',
+      category: 'UTILITY',
+      parameter_format: 'NAMED',
+    });
+    expect(renderPackageArrivedPreview()).toBe(
+      'Olá, Maria Silva. Informamos que uma nova encomenda em seu nome foi recebida e registrada pela portaria do condomínio sob o protocolo SP-2026-0001. A retirada já está disponível na portaria durante o horário de atendimento. Caso não reconheça esta entrega, entre em contato com a administração.'
+    );
+  });
+
+  it('uses the same named body parameters for arrival notices and test messages', async () => {
+    delete process.env.WHATSAPP_ACCESS_TOKEN;
+    delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+    process.env.WHATSAPP_KEY = 'EAA-fake-test-key';
+    process.env.WHATSAPP_NUMBER = '123456';
+    process.env.WHATSAPP_TEMPLATE_NAME = 'sonetopac_encomenda_recebida';
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({ messages: [{ id: 'wamid.test' }] })
+    );
+    const adapter = new WhatsAppCloudApiAdapter();
+    const toPhoneE164 = '+5585999998888';
+
+    const outcome = await adapter.sendPackageArrived({
+      toPhoneE164,
+      recipientName: PACKAGE_ARRIVED_EXAMPLE.nome,
+      protocol: PACKAGE_ARRIVED_EXAMPLE.codigo,
+    });
+    const testResult = await adapter.sendTestTemplate({
+      toPhoneE164,
+      templateName: 'pacote',
+      templateLanguage: 'pt_BR',
+    });
+
+    expect(outcome).toEqual({ kind: 'ACCEPTED', providerMessageId: 'wamid.test' });
+    expect(testResult).toMatchObject({ sent: true, messageId: 'wamid.test' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [url, request] of fetchMock.mock.calls) {
+      expect(url).toMatch(/\/123456\/messages$/);
+      expect(JSON.parse(String(request?.body))).toEqual({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: '5585999998888',
+        type: 'template',
+        template: {
+          name: 'pacote',
+          language: { code: 'pt_BR' },
+          components: [{
+            type: 'body',
+            parameters: [
+              { type: 'text', parameter_name: 'nome', text: 'Maria Silva' },
+              { type: 'text', parameter_name: 'codigo', text: 'SP-2026-0001' },
+            ],
+          }],
+        },
+      });
+    }
   });
 });

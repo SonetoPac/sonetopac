@@ -7,14 +7,16 @@ export type WhatsAppSendOutcome =
 export interface SendPackageNotificationInput {
   toPhoneE164: string;
   recipientName: string;
-  apartmentLabel: string;
   protocol: string;
-  photoBuffer: Buffer;
-  photoMimeType: string;
+}
+
+export interface SendPickupReminderInput extends SendPackageNotificationInput {
+  apartmentLabel: string;
   templateName: string;
   templateLanguage: string;
 }
 
 export interface WhatsAppAdapter {
   sendPackageArrived(input: SendPackageNotificationInput): Promise<WhatsAppSendOutcome>;
+  sendPickupReminder(input: SendPickupReminderInput): Promise<WhatsAppSendOutcome>;
 }

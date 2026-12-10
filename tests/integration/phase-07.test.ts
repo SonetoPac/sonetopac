@@ -86,6 +86,21 @@ describe('Phase 07 — WhatsApp Outbox Worker & Simulator', () => {
     expect(res.completed).toBe(1);
     const notif = await NotificationModel.findOne({ condominiumId: condo._id }).lean();
     expect(notif?.status).toBe('ACCEPTED');
+    expect(notif?.templateName).toBe('pacote');
+    expect(notif?.templateLanguage).toBe('pt_BR');
+  });
+
+  it('upgrades queued arrival notices even after the original photo is removed', async () => {
+    const { condo } = await setupEligiblePackage();
+    await NotificationModel.updateOne(
+      { condominiumId: condo._id },
+      { $set: { templateName: 'sonetopac_encomenda_recebida' } }
+    );
+    await MediaAssetModel.deleteMany({ condominiumId: condo._id });
+
+    expect((await processOutboxBatch(10)).completed).toBe(1);
+    const notif = await NotificationModel.findOne({ condominiumId: condo._id }).lean();
+    expect(notif).toMatchObject({ status: 'ACCEPTED', templateName: 'pacote', templateLanguage: 'pt_BR' });
   });
 
   it('F07-T06: marks indeterminate timeout as UNKNOWN without blind retry', async () => {

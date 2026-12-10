@@ -1,5 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
+import { LEGACY_PICKUP_REMINDER_TEMPLATE } from '@/integrations/whatsapp/templates';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -39,7 +40,7 @@ const envSchema = z.object({
   WHATSAPP_API_VERSION: z.string().default('v21.0'),
   WHATSAPP_APP_SECRET: z.string().optional(),
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
-  WHATSAPP_TEMPLATE_NAME: z.string().default('sonetopac_encomenda_recebida'),
+  WHATSAPP_TEMPLATE_NAME: z.string().default(LEGACY_PICKUP_REMINDER_TEMPLATE),
   WHATSAPP_TEMPLATE_LANGUAGE: z.string().default('pt_BR'),
   WHATSAPP_TEST_RECIPIENT: z.string().optional(),
 
