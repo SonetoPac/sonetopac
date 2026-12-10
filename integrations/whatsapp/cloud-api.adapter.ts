@@ -165,18 +165,26 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         },
         accessToken
       );
-      const data = (await res.json()) as { id?: string; error?: { message?: string } };
+      const data = (await res.json().catch(() => null)) as {
+        id?: string;
+        error?: {
+          message?: string;
+          error_user_msg?: string;
+          error_data?: { details?: string };
+        };
+      } | null;
       if (!res.ok) {
         return {
           submitted: false,
           status: res.status,
-          details: data.error?.message ?? `Graph API retornou HTTP ${res.status}`,
+          details: data?.error?.error_user_msg ?? data?.error?.error_data?.details ??
+            data?.error?.message ?? `Graph API retornou HTTP ${res.status}`,
         };
       }
       return {
         submitted: true,
         status: res.status,
-        templateId: data.id,
+        templateId: data?.id,
         details: 'Template submetido para aprovação na Meta.',
       };
     } catch {
