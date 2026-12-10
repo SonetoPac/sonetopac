@@ -1,9 +1,32 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 const PUBLIC_PATHS = ['/login', '/reset-password', '/offline', '/api/health', '/api/auth/login', '/api/auth/reset-password/request', '/api/auth/reset-password/confirm', '/api/webhooks/whatsapp'];
+const PICKUP_PAGE = '/retirada';
+const PICKUP_TOKEN = /^[a-f0-9]{24}\.[A-Za-z0-9_-]{43}$/;
+const LEGACY_PACKAGE_PROTOCOL = /^SP-\d{4}-\d+$/;
 
 export function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, searchParams } = request.nextUrl;
+  if (
+    (request.method === 'GET' || request.method === 'HEAD') &&
+    pathname !== PICKUP_PAGE &&
+    !pathname.startsWith('/api/') &&
+    !pathname.startsWith('/_next/')
+  ) {
+    const token = searchParams.get('token');
+    const signedPickup = token && PICKUP_TOKEN.test(token);
+    const legacyPickup = LEGACY_PACKAGE_PROTOCOL.test(searchParams.get('protocolo') ?? '');
+
+    // The approved WhatsApp button can retain a fixed path from before the public page existed.
+    if (signedPickup || legacyPickup) {
+      const pickupUrl = new URL(PICKUP_PAGE, request.url);
+      if (signedPickup) pickupUrl.searchParams.set('token', token);
+      return NextResponse.redirect(pickupUrl, {
+        headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' },
+      });
+    }
+  }
+
   const response = NextResponse.next();
 
   // Security headers
@@ -17,7 +40,7 @@ export function proxy(request: NextRequest) {
 
   const isPublic =
     pathname === '/privacidade' ||
-    pathname === '/retirada' ||
+    pathname === PICKUP_PAGE ||
     PUBLIC_PATHS.some((p) => pathname.startsWith(p)) ||
     pathname.startsWith('/_next') ||
     pathname.startsWith('/icons') ||
@@ -25,7 +48,7 @@ export function proxy(request: NextRequest) {
     pathname === '/sw.js' ||
     pathname === '/favicon.ico';
 
-  if (pathname === '/retirada') {
+  if (pathname === PICKUP_PAGE) {
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('Referrer-Policy', 'no-referrer');
   }
