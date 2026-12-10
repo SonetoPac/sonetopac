@@ -41,6 +41,7 @@ export const ROLE_LABELS: Record<string, string> = {
 export const RECEIVER_TYPE_LABELS: Record<string, string> = {
   RECIPIENT: 'Próprio destinatário',
   RESIDENT: 'Outro morador da unidade',
+  EMPLOYEE: 'Empregado da unidade',
   AUTHORIZED_THIRD_PARTY: 'Terceiro autorizado',
 };
 
@@ -50,6 +51,19 @@ export function getPackageStatusMeta(status: string) {
 
 export function getNotificationStatusMeta(status: string) {
   return NOTIFICATION_STATUS_META[status] ?? { label: status, variant: 'neutral' as BadgeVariant };
+}
+
+export function getNotificationErrorMessage(code?: string, fallback?: string) {
+  switch (code) {
+    case 'META_131037':
+      return 'A Meta exige a aprovação do nome de exibição do número remetente (131037).';
+    case 'META_131042':
+      return 'A Meta recusou a entrega por um problema de cobrança na conta de WhatsApp Business (131042).';
+    case 'META_190':
+      return 'A credencial do WhatsApp expirou ou foi revogada (190).';
+    default:
+      return fallback;
+  }
 }
 
 export function formatDateBR(iso: string | Date): string {

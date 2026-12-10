@@ -5,12 +5,14 @@ import { checkIdempotency, saveIdempotency } from '@/lib/idempotency';
 import { computeReceiptIntegrity } from '@/lib/receipt';
 import { AppError } from '@/lib/errors';
 import {
+  ApartmentEmployeeModel,
   AuditLogModel,
   MediaAssetModel,
   OutboxEventModel,
   PackageEventModel,
   PackageModel,
   PickupModel,
+  ResidentModel,
   SettingsModel,
 } from '@/modules/models';
 import type { AuthContext } from '@/modules/auth/session';
@@ -21,8 +23,9 @@ export const CONFIRMATION_TEXT_V1 =
 export const createPickupSchema = z.object({
   packageIds: z.array(z.string().min(1)).min(1).max(30),
   receiverName: z.string().trim().min(2).max(120),
-  receiverResidentId: z.string().optional(),
-  receiverType: z.enum(['RECIPIENT', 'RESIDENT', 'AUTHORIZED_THIRD_PARTY']),
+  receiverResidentId: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
+  receiverEmployeeId: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
+  receiverType: z.enum(['RECIPIENT', 'RESIDENT', 'EMPLOYEE', 'AUTHORIZED_THIRD_PARTY']),
   authorizationEvidence: z.string().trim().max(300).optional(),
   signatureAssetId: z.string().min(1),
 });
@@ -107,6 +110,41 @@ export async function confirmPickup(
       }
     }
 
+    const receiverScope = {
+      condominiumId: auth.condominiumId,
+      apartmentId: firstAptId,
+      status: 'ACTIVE',
+    };
+    let receiverName = input.receiverName;
+    let receiverResidentId: string | undefined;
+    let receiverEmployeeId: string | undefined;
+    if (input.receiverType === 'RECIPIENT') {
+      const first = packages[0];
+      const normalized = first.recipientName.trim().toLocaleLowerCase('pt-BR');
+      const recipientIds = new Set(packages.flatMap((pkg) => pkg.residentId ? [String(pkg.residentId)] : []));
+      if (recipientIds.size > 1 || packages.some(
+        (pkg) => pkg.recipientName.trim().toLocaleLowerCase('pt-BR') !== normalized
+      )) {
+        throw new AppError('VALIDATION_ERROR', 'Selecione um recebedor para as encomendas de destinatários diferentes.');
+      }
+      receiverName = first.recipientName;
+      receiverResidentId = recipientIds.values().next().value;
+    } else if (input.receiverType === 'RESIDENT') {
+      const resident = input.receiverResidentId && await ResidentModel.findOne({
+        ...receiverScope, _id: input.receiverResidentId,
+      }).select('name').session(session);
+      if (!resident) throw new AppError('VALIDATION_ERROR', 'Selecione um morador ativo da unidade.');
+      receiverName = resident.name;
+      receiverResidentId = String(resident._id);
+    } else if (input.receiverType === 'EMPLOYEE') {
+      const employee = input.receiverEmployeeId && await ApartmentEmployeeModel.findOne({
+        ...receiverScope, _id: input.receiverEmployeeId,
+      }).select('name').session(session);
+      if (!employee) throw new AppError('VALIDATION_ERROR', 'Selecione um empregado ativo da unidade.');
+      receiverName = employee.name;
+      receiverEmployeeId = String(employee._id);
+    }
+
     const protocol = await allocateProtocol(auth.condominiumId, 'PICKUP', session);
     const now = new Date();
     const aptSnap = packages[0].apartmentSnapshot;
@@ -118,7 +156,7 @@ export async function confirmPickup(
       condominiumId: auth.condominiumId,
       apartmentLabel,
       packageProtocols,
-      receiverName: input.receiverName,
+      receiverName,
       receiverType: input.receiverType,
       handedOverByName: auth.name,
       handedOverAtIso: now.toISOString(),
@@ -135,8 +173,9 @@ export async function confirmPickup(
           packageProtocolsSnapshot: packageProtocols,
           apartmentId: packages[0].apartmentId,
           apartmentSnapshot: aptSnap,
-          receiverName: input.receiverName,
-          receiverResidentId: input.receiverResidentId,
+          receiverName,
+          receiverResidentId,
+          receiverEmployeeId,
           receiverType: input.receiverType,
           authorizationEvidence: input.authorizationEvidence,
           signatureAssetId: signatureAsset._id,

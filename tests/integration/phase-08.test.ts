@@ -1,16 +1,23 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { startTestMongo, clearTestMongo, stopTestMongo } from '@/tests/setup/mongo-replset';
 import {
   ApartmentModel,
+  ApartmentEmployeeModel,
   CondominiumModel,
   MediaAssetModel,
   PackageModel,
+  PickupModel,
   UserModel,
 } from '@/modules/models';
 import { receivePackage } from '@/modules/packages/service';
 import { confirmPickup } from '@/modules/pickups/service';
 import { computeReceiptIntegrity, verifyReceiptIntegrity, generateReceiptPdf } from '@/lib/receipt';
 import { sha256Hex } from '@/lib/security/crypto';
+import { GET as getPickupHistory } from '@/app/api/pickups/route';
+import { requireAuth } from '@/modules/auth/session';
+import { removeApartmentEmployee } from '@/modules/apartment-employees/service';
+
+vi.mock('@/modules/auth/session', () => ({ requireAuth: vi.fn() }));
 
 describe('Phase 08 — Pickups, Concurrency & Receipt Integrity', () => {
   beforeAll(async () => {
@@ -80,7 +87,7 @@ describe('Phase 08 — Pickups, Concurrency & Receipt Integrity', () => {
       status: 'VERIFIED',
     });
 
-    return { auth, pkgIds, sigId: String(sig._id) };
+    return { auth, apt, pkgIds, sigId: String(sig._id) };
   }
 
   it('F08-T02: confirms batch pickup atomically', async () => {
@@ -142,6 +149,52 @@ describe('Phase 08 — Pickups, Concurrency & Receipt Integrity', () => {
     const rejected = results.filter((r) => r.status === 'rejected');
     expect(fulfilled.length).toBe(1);
     expect(rejected.length).toBe(1);
+  });
+
+  it('confirms a pickup with a registered employee in the same apartment and preserves its receipt', async () => {
+    const { auth, apt, pkgIds, sigId } = await setupPackages(1);
+    const other = await ApartmentModel.create({ condominiumId: auth.condominiumId, number: '102' });
+    const employee = await ApartmentEmployeeModel.create({
+      condominiumId: auth.condominiumId, apartmentId: apt._id, name: 'Empregada cadastrada',
+    });
+    const neighbor = await ApartmentEmployeeModel.create({
+      condominiumId: auth.condominiumId, apartmentId: other._id, name: 'Empregado vizinho',
+    });
+    const input = {
+      packageIds: pkgIds, receiverName: 'Nome enviado pelo cliente', receiverType: 'EMPLOYEE',
+      signatureAssetId: sigId,
+    };
+    await expect(confirmPickup(auth, {
+      ...input, receiverEmployeeId: String(neighbor._id),
+    }, 'pickup-other-employee', 'pickup-other-employee')).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    const { data } = await confirmPickup(auth, {
+      ...input, receiverEmployeeId: String(employee._id),
+    }, 'pickup-employee', 'pickup-employee');
+    await removeApartmentEmployee({ ...auth, role: 'ADMIN' }, String(employee._id), 'remove-employee');
+    expect(await PickupModel.findById((data as { id: string }).id).lean()).toMatchObject({
+      receiverName: employee.name, receiverEmployeeId: employee._id, receiverType: 'EMPLOYEE',
+    });
+  });
+
+  it('lists the concierge receipts by Fortaleza day, month or year and scopes the condominium', async () => {
+    const { auth, pkgIds, sigId } = await setupPackages(1);
+    const { data } = await confirmPickup(auth, {
+      packageIds: pkgIds, receiverName: 'Morador 08', receiverType: 'RECIPIENT', signatureAssetId: sigId,
+    }, 'history', 'history');
+    const id = (data as { id: string }).id;
+    await PickupModel.updateOne({ _id: id }, { $set: { handedOverAt: new Date('2026-12-01T02:59:59Z') } });
+    vi.mocked(requireAuth).mockResolvedValue(auth);
+    const request = async (date: string) =>
+      (await (await getPickupHistory(new Request(`http://localhost/api/pickups?date=${date}`))).json()).data;
+
+    expect((await request('2026-11-30')).items).toMatchObject([{ _id: id }]);
+    expect((await request('2026-11')).items).toMatchObject([{ _id: id }]);
+    expect((await request('2026')).items).toMatchObject([{ _id: id }]);
+    expect((await request('2026-12-01')).items).toEqual([]);
+    vi.mocked(requireAuth).mockResolvedValue({
+      ...auth, condominiumId: String((await CondominiumModel.create({ name: 'Other' }))._id),
+    });
+    expect((await request('2026')).items).toEqual([]);
   });
 
   it('F08-T08/T10: verifies receipt HMAC integrity and generates PDF', async () => {

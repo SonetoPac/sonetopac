@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  ApartmentEmployeeModel,
   NotificationAttemptModel,
   NotificationModel,
   OutboxEventModel,
@@ -15,7 +16,7 @@ import {
 
 const LEASE_MS = 60_000;
 
-export async function processOutboxBatch(limit = 10, dedupeKey?: string): Promise<{
+export async function processOutboxBatch(limit = 10, dedupeKey?: string | RegExp): Promise<{
   claimed: number;
   completed: number;
   failed: number;
@@ -72,24 +73,39 @@ export async function processOutboxBatch(limit = 10, dedupeKey?: string): Promis
       continue;
     }
 
-    const [pkg, resident, settings] = await Promise.all([
+    const [pkg, resident, settings, employee] = await Promise.all([
       PackageModel.findById(notification.packageId).lean(),
       ResidentModel.findById(notification.residentId).lean(),
       SettingsModel.findOne({ condominiumId: notification.condominiumId })
         .select('whatsappNotificationsEnabled').lean(),
+      notification.apartmentEmployeeId
+        ? ApartmentEmployeeModel.findOne({
+            _id: notification.apartmentEmployeeId,
+            condominiumId: notification.condominiumId,
+            status: 'ACTIVE',
+            whatsappOptInAt: { $type: 'date' },
+            notificationResidentIds: notification.residentId,
+          }).lean()
+        : null,
     ]);
 
+    const toPhoneE164 = notification.apartmentEmployeeId
+      ? (pkg && employee && String(employee.apartmentId) === String(pkg.apartmentId)
+          ? employee.phoneE164
+          : undefined)
+      : resident?.whatsappOptIn?.enabled && resident.phoneE164;
     // Revalidate eligibility immediately before dispatch
     const isEligible =
       pkg &&
       pkg.status === 'AWAITING_PICKUP' &&
+      String(pkg.condominiumId) === String(notification.condominiumId) &&
       String(pkg.residentId) === String(notification.residentId) &&
       resident &&
       resident.status === 'ACTIVE' &&
+      String(resident.condominiumId) === String(notification.condominiumId) &&
       String(resident.apartmentId) === String(pkg.apartmentId) &&
       settings?.whatsappNotificationsEnabled !== false &&
-      Boolean(resident.whatsappOptIn?.enabled) &&
-      Boolean(resident.phoneE164);
+      toPhoneE164;
 
     if (!isEligible) {
       await NotificationModel.updateOne(
@@ -121,7 +137,7 @@ export async function processOutboxBatch(limit = 10, dedupeKey?: string): Promis
 
     const adapter = getWhatsAppAdapter();
     const message = {
-      toPhoneE164: resident.phoneE164!,
+      toPhoneE164,
       recipientName: resident.name,
       protocol: pkg.protocol,
     };

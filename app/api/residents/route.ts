@@ -34,6 +34,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const apartmentId = searchParams.get('apartmentId');
     const search = searchParams.get('search')?.trim().toLowerCase() ?? '';
+    const page = z.coerce.number().int().min(1).max(10_000).parse(searchParams.get('page') ?? 1);
 
     const query: Record<string, unknown> = {
       condominiumId: auth.condominiumId,
@@ -47,10 +48,12 @@ export async function GET(request: Request) {
       };
     }
 
-    const docs = await ResidentModel.find(query).sort({ name: 1 }).limit(100).lean();
+    const match = ResidentModel.find(query).sort({ name: 1, _id: 1 });
+    if (!apartmentId) match.skip((page - 1) * 100).limit(101);
+    const docs = await match.lean();
 
     // CONCIERGE receives minimal DTO without full contact details
-    const items = docs.map((d) =>
+    const items = (apartmentId ? docs : docs.slice(0, 100)).map((d) =>
       auth.role === 'ADMIN'
         ? d
         : {
@@ -62,7 +65,7 @@ export async function GET(request: Request) {
           }
     );
 
-    return jsonSuccess({ items }, 200, requestId);
+    return jsonSuccess({ items, hasMore: !apartmentId && docs.length > 100 }, 200, requestId);
   } catch (err) {
     return jsonError(err, requestId);
   }

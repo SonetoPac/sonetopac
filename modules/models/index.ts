@@ -86,6 +86,20 @@ const ResidentSchema = new Schema(
 ResidentSchema.index({ condominiumId: 1, apartmentId: 1, status: 1 });
 ResidentSchema.index({ condominiumId: 1, nameNormalized: 1 });
 
+const ApartmentEmployeeSchema = new Schema(
+  {
+    condominiumId: { type: Schema.Types.ObjectId, ref: 'Condominium', required: true },
+    apartmentId: { type: Schema.Types.ObjectId, ref: 'Apartment', required: true },
+    name: { type: String, required: true, trim: true },
+    phoneE164: { type: String, trim: true },
+    status: { type: String, enum: ['ACTIVE', 'INACTIVE'], default: 'ACTIVE' },
+    whatsappOptInAt: Date,
+    notificationResidentIds: [{ type: Schema.Types.ObjectId, ref: 'Resident' }],
+  },
+  { timestamps: true, collection: 'apartment_employees' }
+);
+ApartmentEmployeeSchema.index({ condominiumId: 1, apartmentId: 1, status: 1 });
+
 // 6. Storage Locations
 const StorageLocationSchema = new Schema(
   {
@@ -178,9 +192,10 @@ const PickupSchema = new Schema(
     },
     receiverName: { type: String, required: true, trim: true },
     receiverResidentId: { type: Schema.Types.ObjectId, ref: 'Resident' },
+    receiverEmployeeId: { type: Schema.Types.ObjectId, ref: 'ApartmentEmployee' },
     receiverType: {
       type: String,
-      enum: ['RECIPIENT', 'RESIDENT', 'AUTHORIZED_THIRD_PARTY'],
+      enum: ['RECIPIENT', 'RESIDENT', 'EMPLOYEE', 'AUTHORIZED_THIRD_PARTY'],
       required: true,
     },
     authorizationEvidence: { type: String, trim: true },
@@ -198,6 +213,7 @@ const PickupSchema = new Schema(
   { timestamps: true, collection: 'pickups' }
 );
 PickupSchema.index({ condominiumId: 1, protocol: 1 }, { unique: true });
+PickupSchema.index({ condominiumId: 1, handedOverAt: -1, _id: -1 });
 
 // 10. Package Events (append-only)
 const PackageEventSchema = new Schema(
@@ -239,6 +255,7 @@ const NotificationSchema = new Schema(
     condominiumId: { type: Schema.Types.ObjectId, ref: 'Condominium', required: true },
     packageId: { type: Schema.Types.ObjectId, ref: 'Package', required: true },
     residentId: { type: Schema.Types.ObjectId, ref: 'Resident', required: true },
+    apartmentEmployeeId: { type: Schema.Types.ObjectId, ref: 'ApartmentEmployee' },
     purpose: {
       type: String,
       enum: ['PACKAGE_ARRIVED', 'PICKUP_REMINDER', 'PICKUP_RECEIPT'],
@@ -402,6 +419,7 @@ export const UserModel = getModel('User', UserSchema);
 export const SessionModel = getModel('Session', SessionSchema);
 export const ApartmentModel = getModel('Apartment', ApartmentSchema);
 export const ResidentModel = getModel('Resident', ResidentSchema);
+export const ApartmentEmployeeModel = getModel('ApartmentEmployee', ApartmentEmployeeSchema);
 export const StorageLocationModel = getModel('StorageLocation', StorageLocationSchema);
 export const MediaAssetModel = getModel('MediaAsset', MediaAssetSchema);
 export const PackageModel = getModel('Package', PackageSchema);

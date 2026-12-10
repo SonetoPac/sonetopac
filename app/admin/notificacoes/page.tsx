@@ -3,7 +3,7 @@
 import type { FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, HttpClientError } from '@/lib/http/client';
-import { getNotificationStatusMeta } from '@/lib/utils/labels';
+import { getNotificationErrorMessage, getNotificationStatusMeta } from '@/lib/utils/labels';
 import { Button, Card, Badge, EmptyState, CardListSkeleton, ErrorState, Input } from '@/components/ui';
 import { useToast } from '@/providers/ToastProvider';
 import {
@@ -17,6 +17,8 @@ interface NotificationItem {
   purpose: string;
   status: string;
   lastErrorMessage?: string;
+  lastErrorCode?: string;
+  apartmentEmployeeId?: string;
   createdAt: string;
 }
 
@@ -32,6 +34,8 @@ export default function NotificacoesAdminPage() {
         hasPhoneNumberId: boolean;
         hasWebhookSecret: boolean;
         apiReachable: boolean;
+        sendAvailability?: 'AVAILABLE' | 'LIMITED' | 'BLOCKED';
+        businessVerificationRequired?: boolean;
         status?: number;
         details?: string;
       }>('/api/admin/whatsapp/status'),
@@ -134,6 +138,13 @@ export default function NotificacoesAdminPage() {
             <Badge variant={statusQuery.data.hasWebhookSecret ? 'success' : 'warning'}>
               {statusQuery.data.hasWebhookSecret ? 'Chave do webhook configurada' : 'Chave do webhook ausente'}
             </Badge>
+            {statusQuery.data.sendAvailability === 'LIMITED' && <Badge variant="warning">Envio limitado pela Meta</Badge>}
+            {statusQuery.data.sendAvailability === 'BLOCKED' && <Badge variant="error">Envio bloqueado pela Meta</Badge>}
+            {statusQuery.data.businessVerificationRequired && (
+              <p className="basis-full text-[var(--fg-muted)]">
+                A Meta exige concluir a verificação comercial do portfólio.
+              </p>
+            )}
             {statusQuery.data.details && (
               <span className="text-[var(--fg-muted)]">{statusQuery.data.details}</span>
             )}
@@ -182,12 +193,16 @@ export default function NotificacoesAdminPage() {
         <div className="space-y-2">
           {data.items.map((n) => {
             const meta = getNotificationStatusMeta(n.status);
+            const detail = getNotificationErrorMessage(n.lastErrorCode, n.lastErrorMessage);
             return (
               <Card key={n._id} className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="font-semibold text-sm">{n.purpose}</p>
-                  {n.lastErrorMessage && (
-                    <p className="text-xs text-[var(--error)]">{n.lastErrorMessage}</p>
+                  <p className="font-semibold text-sm">
+                    {n.purpose === 'PACKAGE_ARRIVED' ? 'Chegada de encomenda' : n.purpose}
+                    {n.apartmentEmployeeId && ' · Empregado da unidade'}
+                  </p>
+                  {detail && (
+                    <p className="text-xs text-[var(--error)]">{detail}</p>
                   )}
                 </div>
                 <div className="flex items-center gap-2">

@@ -23,14 +23,15 @@ export async function GET(
     const pkg = await PackageModel.findOne({ _id: id, condominiumId: auth.condominiumId }).lean();
     if (!pkg) throw new AppError('NOT_FOUND', 'Encomenda não encontrada.');
 
-    const notification = await NotificationModel.findOne({
+    const notifications = await NotificationModel.find({
       packageId: pkg._id,
       condominiumId: auth.condominiumId,
     })
-      .select('status purpose updatedAt lastErrorMessage')
+      .sort({ createdAt: 1, _id: 1 })
+      .select('status purpose updatedAt lastErrorCode lastErrorMessage apartmentEmployeeId')
       .lean();
 
-    return jsonSuccess({ package: pkg, notification }, 200, requestId);
+    return jsonSuccess({ package: pkg, notification: notifications[0] ?? null, notifications }, 200, requestId);
   } catch (err) {
     return jsonError(err, requestId);
   }

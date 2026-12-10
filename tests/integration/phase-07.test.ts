@@ -6,6 +6,7 @@ import { requireAuth } from '@/modules/auth/session';
 import { resetEnvCache } from '@/lib/env';
 import { startTestMongo, clearTestMongo, stopTestMongo } from '@/tests/setup/mongo-replset';
 import {
+  ApartmentEmployeeModel,
   ApartmentModel,
   CondominiumModel,
   MediaAssetModel,
@@ -19,6 +20,7 @@ import { getStorageAdapter } from '@/integrations/storage';
 import { getWhatsAppSimulator } from '@/integrations/whatsapp';
 import { receivePackage } from '@/modules/packages/service';
 import { processOutboxBatch } from '@/modules/notifications/worker';
+import { saveApartmentEmployee } from '@/modules/apartment-employees/service';
 import {
   ArrivalPendingError,
   processQueuedPackageArrival,
@@ -163,12 +165,14 @@ describe('Phase 07 — WhatsApp Outbox Worker & Simulator', () => {
     );
 
     expect((await registerPackage(makeRequest())).status).toBe(201);
-    await Promise.all([
+    const duplicateCallbacks = await Promise.allSettled([
       processQueuedPackageArrival({ packageId: data.id }),
-      processQueuedPackageArrival({ packageId: data.id }).catch((error) => {
-        if (!(error instanceof ArrivalPendingError)) throw error;
-      }),
+      processQueuedPackageArrival({ packageId: data.id }),
     ]);
+    expect(duplicateCallbacks.some(({ status }) => status === 'fulfilled')).toBe(true);
+    for (const callback of duplicateCallbacks) {
+      if (callback.status === 'rejected') expect(callback.reason).toBeInstanceOf(ArrivalPendingError);
+    }
     await processQueuedPackageArrival({ packageId: data.id });
     await OutboxEventModel.updateOne(
       { dedupeKey: `outbox:pkg_arrived:${data.id}` },
@@ -215,6 +219,51 @@ describe('Phase 07 — WhatsApp Outbox Worker & Simulator', () => {
     expect((await response.json()).data.whatsappNotificationQueued).toBe(false);
     expect(after).not.toHaveBeenCalled();
     expect(await NotificationModel.countDocuments({ condominiumId: condo._id })).toBe(0);
+  });
+
+  it('notifies only employees subscribed to the linked resident in the same apartment', async () => {
+    const { auth, payload, resident, apt, condo } = await setupRecipient();
+    const admin = { ...auth, role: 'ADMIN' as const };
+    await ResidentModel.updateOne({ _id: resident._id }, { $set: { 'whatsappOptIn.enabled': false } });
+    const neighborApartment = await ApartmentModel.create({ condominiumId: condo._id, number: '102' });
+    const secondResident = await ResidentModel.create({
+      condominiumId: condo._id, apartmentId: apt._id, name: 'João', nameNormalized: 'joão',
+    });
+    const registration = {
+      apartmentId: String(apt._id), name: 'Empregada Teste',
+      phoneE164: '+5585999998885', whatsappOptIn: true,
+      notificationResidentIds: [String(resident._id), String(secondResident._id)],
+    };
+    await expect(saveApartmentEmployee(admin, {
+      ...registration, apartmentId: String(neighborApartment._id),
+    }, 'employee-other-apartment')).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    const employee = await saveApartmentEmployee(admin, registration, 'employee-eligible');
+    const revoked = await saveApartmentEmployee(admin, {
+      ...registration, name: 'Empregado Revogado', phoneE164: '+5585999998884',
+    }, 'employee-revoked');
+    await saveApartmentEmployee(admin, {
+      ...registration, name: 'Empregado de João', phoneE164: '+5585999998883',
+      notificationResidentIds: [String(secondResident._id)],
+    }, 'employee-not-subscribed');
+
+    const receipt = await receivePackage(auth, payload, 'employee-notice', 'req-employee-notice');
+    expect(receipt.data.whatsappNotificationQueued).toBe(true);
+    expect(await NotificationModel.countDocuments({ packageId: receipt.data.id })).toBe(2);
+    await ApartmentEmployeeModel.updateOne({ _id: revoked._id }, { $unset: { whatsappOptInAt: 1 } });
+    const sendArrival = vi.spyOn(getWhatsAppSimulator(), 'sendPackageArrived');
+    await processQueuedPackageArrival({ packageId: receipt.data.id });
+    await processQueuedPackageArrival({ packageId: receipt.data.id });
+
+    expect(sendArrival).toHaveBeenCalledOnce();
+    expect(sendArrival).toHaveBeenCalledWith({
+      toPhoneE164: registration.phoneE164, recipientName: resident.name, protocol: receipt.data.protocol,
+    });
+    expect(await NotificationModel.findOne({ apartmentEmployeeId: employee._id }).lean()).toMatchObject({
+      status: 'ACCEPTED', residentId: resident._id,
+    });
+    expect(await NotificationModel.findOne({ apartmentEmployeeId: revoked._id }).lean()).toMatchObject({
+      status: 'SKIPPED',
+    });
   });
 
   it('retries a temporary error through the queue using the stored backoff', async () => {

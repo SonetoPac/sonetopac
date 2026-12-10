@@ -10,6 +10,7 @@ import { apiFetch, HttpClientError } from '@/lib/http/client';
 import {
   EVENT_TYPE_LABELS,
   formatDateBR,
+  getNotificationErrorMessage,
   getNotificationStatusMeta,
   getPackageStatusMeta,
 } from '@/lib/utils/labels';
@@ -57,8 +58,20 @@ export default function PacoteDetalhePage({
           pickupId?: string;
           qrToken?: string;
         };
-        notification: { status: string; lastErrorMessage?: string } | null;
+        notifications: Array<{
+          _id: string;
+          status: string;
+          purpose: string;
+          updatedAt: string;
+          apartmentEmployeeId?: string;
+          lastErrorCode?: string;
+          lastErrorMessage?: string;
+        }>;
       }>(`/api/packages/${id}`),
+    refetchInterval: (query) => query.state.data?.notifications.some(
+      (item) => Date.now() - Date.parse(item.updatedAt) < 120_000 &&
+        ['PENDING', 'PROCESSING', 'ACCEPTED', 'SENT'].includes(item.status)
+    ) ? 5000 : false,
   });
 
   const eventsQuery = useQuery({
@@ -130,9 +143,6 @@ export default function PacoteDetalhePage({
 
   const pkg = data.package;
   const statusMeta = getPackageStatusMeta(pkg.status);
-  const notifMeta = data.notification
-    ? getNotificationStatusMeta(data.notification.status)
-    : null;
 
   return (
     <div className="space-y-4">
@@ -172,10 +182,21 @@ export default function PacoteDetalhePage({
       </Card>
 
       <Card className="space-y-2 text-sm">
-        <p className="font-semibold">Notificação WhatsApp</p>
-        {notifMeta ? (
-          <Badge variant={notifMeta.variant}>{notifMeta.label}</Badge>
-        ) : (
+        <p className="font-semibold">Avisos por WhatsApp</p>
+        {data.notifications.length ? data.notifications.map((notification) => {
+          const { variant, label } = getNotificationStatusMeta(notification.status);
+          const detail = getNotificationErrorMessage(notification.lastErrorCode, notification.lastErrorMessage);
+          const recipient = notification.apartmentEmployeeId ? 'Empregado da unidade' : 'Destinatário';
+          return (
+            <div key={notification._id} className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>{notification.purpose === 'PICKUP_REMINDER' ? 'Lembrete ao destinatário' : recipient}</span>
+                <Badge variant={variant}>{label}</Badge>
+              </div>
+              {detail && <p className="text-xs text-[var(--fg-muted)]">{detail}</p>}
+            </div>
+          );
+        }) : (
           <Badge variant="neutral">Não elegível / Sem opt-in</Badge>
         )}
       </Card>

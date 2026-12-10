@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import SignaturePad from 'signature_pad';
@@ -24,9 +25,13 @@ interface PackageItem {
   _id: string;
   protocol: string;
   recipientName: string;
+  residentId?: string;
   apartmentId: string;
   apartmentSnapshot: { block?: string; number: string };
 }
+
+type ReceiverType = 'RECIPIENT' | 'RESIDENT' | 'EMPLOYEE' | 'AUTHORIZED_THIRD_PARTY';
+type UnitContact = { _id: string; name: string };
 
 export default function RetirarPage() {
   const router = useRouter();
@@ -36,8 +41,9 @@ export default function RetirarPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [acceptedTerm, setAcceptedTerm] = useState(false);
-  const [receiverName, setReceiverName] = useState('');
-  const [receiverType, setReceiverType] = useState<'RECIPIENT' | 'RESIDENT' | 'AUTHORIZED_THIRD_PARTY'>('RECIPIENT');
+  const [thirdPartyName, setThirdPartyName] = useState('');
+  const [receiverId, setReceiverId] = useState('');
+  const [receiverType, setReceiverType] = useState<ReceiverType>('RECIPIENT');
   const [authorizationEvidence, setAuthorizationEvidence] = useState('');
   const [signatureMode, setSignatureMode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -79,11 +85,27 @@ export default function RetirarPage() {
       apiFetch<{ items: PackageItem[] }>('/api/packages?status=AWAITING_PICKUP&limit=50'),
   });
 
-  const selectedAptId = selectedIds.length
-    ? data?.items.find((p) => p._id === selectedIds[0])?.apartmentId
+  const selectedPackages = (data?.items ?? []).filter((pkg) => selectedIds.includes(pkg._id));
+  const selectedAptId = selectedPackages[0]?.apartmentId;
+  const recipientNames = new Set(selectedPackages.map((pkg) => pkg.recipientName.trim().toLocaleLowerCase('pt-BR')));
+  const recipientIds = new Set(selectedPackages.flatMap((pkg) => pkg.residentId ? [pkg.residentId] : []));
+  const multipleRecipients = recipientNames.size > 1 || recipientIds.size > 1;
+  const contactsResource = receiverType === 'EMPLOYEE' ? 'apartment-employees' : 'residents';
+  const selectingContact = receiverType === 'EMPLOYEE' || receiverType === 'RESIDENT';
+  const contacts = useQuery({
+    queryKey: [contactsResource, 'apartment', selectedAptId],
+    enabled: Boolean(selectedAptId && selectingContact),
+    queryFn: () => apiFetch<{ items: UnitContact[] }>(`/api/${contactsResource}?apartmentId=${selectedAptId}`),
+  });
+  const selectedContact = selectingContact
+    ? contacts.data?.items.find((contact) => contact._id === receiverId)
     : undefined;
+  let receiverName = selectedContact?.name ?? '';
+  if (receiverType === 'RECIPIENT' && !multipleRecipients) receiverName = selectedPackages[0]?.recipientName ?? '';
+  if (receiverType === 'AUTHORIZED_THIRD_PARTY') receiverName = thirdPartyName.trim();
 
   function togglePackage(id: string) {
+    if (selectedIds.length === 1 && selectedIds[0] === id) setReceiverId('');
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
@@ -140,12 +162,15 @@ export default function RetirarPage() {
           packageIds: selectedIds,
           receiverName,
           receiverType,
-          authorizationEvidence: authorizationEvidence || undefined,
+          receiverResidentId: receiverType === 'RESIDENT' ? receiverId : undefined,
+          receiverEmployeeId: receiverType === 'EMPLOYEE' ? receiverId : undefined,
+          authorizationEvidence: receiverType === 'AUTHORIZED_THIRD_PARTY' ? authorizationEvidence || undefined : undefined,
           signatureAssetId: auth.assetId,
         }),
       });
 
       qc.invalidateQueries({ queryKey: ['packages'] });
+      qc.invalidateQueries({ queryKey: ['pickups'] });
       qc.invalidateQueries({ queryKey: ['portaria', 'summary'] });
       toast({ variant: 'success', title: `Retirada confirmada: ${pickup.protocol}` });
       router.push(`/comprovantes/${pickup.id}`);
@@ -162,7 +187,6 @@ export default function RetirarPage() {
   }
 
   if (signatureMode) {
-    const selectedPackages = (data?.items ?? []).filter((p) => selectedIds.includes(p._id));
     return (
       <div className="space-y-4">
         <Card className="space-y-3">
@@ -215,7 +239,12 @@ export default function RetirarPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold">Registrar Retirada</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-bold">Registrar Retirada</h1>
+        <Link href="/comprovantes" className="p-2 text-sm font-semibold text-[var(--primary)]">
+          Histórico de comprovantes
+        </Link>
+      </div>
 
       <Card className="space-y-2">
         <p className="text-sm font-semibold">1. Selecione as encomendas (mesma unidade)</p>
@@ -278,36 +307,72 @@ export default function RetirarPage() {
 
       <Card className="space-y-3">
         <p className="text-sm font-semibold">2. Identificação do recebedor</p>
-        <Input
-          placeholder="Nome completo de quem está retirando *"
-          value={receiverName}
-          onChange={(e) => setReceiverName(e.target.value)}
-        />
         <Select
+          aria-label="Quem está retirando"
           value={receiverType}
-          onChange={(e) =>
-            setReceiverType(
-              e.target.value as 'RECIPIENT' | 'RESIDENT' | 'AUTHORIZED_THIRD_PARTY'
-            )
-          }
+          onChange={(e) => {
+            setReceiverId('');
+            setReceiverType(e.target.value as ReceiverType);
+          }}
         >
           <option value="RECIPIENT">Próprio destinatário</option>
           <option value="RESIDENT">Outro morador da unidade</option>
+          <option value="EMPLOYEE">Empregado da unidade</option>
           <option value="AUTHORIZED_THIRD_PARTY">Terceiro autorizado</option>
         </Select>
+        {receiverType === 'RECIPIENT' && (
+          <>
+            <Input aria-label="Nome do destinatário" placeholder="Selecione uma encomenda" value={receiverName} readOnly />
+            {multipleRecipients && (
+              <p className="text-sm text-[var(--fg-muted)]">
+                Há destinatários diferentes no lote. Escolha um morador ou empregado da unidade, ou um terceiro autorizado.
+              </p>
+            )}
+          </>
+        )}
+        {selectingContact && (
+          contacts.isError ? <ErrorState title="Erro ao carregar nomes da unidade" onRetry={() => contacts.refetch()} /> : (
+            <Select
+              aria-label={receiverType === 'EMPLOYEE' ? 'Empregado da unidade' : 'Morador da unidade'}
+              value={receiverId}
+              disabled={!selectedAptId || contacts.isLoading || !contacts.data?.items.length}
+              onChange={(e) => setReceiverId(e.target.value)}
+            >
+              <option value="">
+                {!selectedAptId ? 'Selecione uma encomenda primeiro'
+                  : contacts.isLoading ? 'Carregando nomes…'
+                  : contacts.data?.items.length ? 'Selecione o recebedor'
+                  : receiverType === 'EMPLOYEE' ? 'Nenhum empregado cadastrado'
+                  : 'Nenhum morador cadastrado'}
+              </option>
+              {contacts.data?.items.map((contact) => (
+                <option key={contact._id} value={contact._id}>{contact.name}</option>
+              ))}
+            </Select>
+          )
+        )}
         {receiverType === 'AUTHORIZED_THIRD_PARTY' && (
-          <Input
-            placeholder="Evidência/autorização do morador *"
-            value={authorizationEvidence}
-            onChange={(e) => setAuthorizationEvidence(e.target.value)}
-          />
+          <>
+            <Input
+              aria-label="Nome completo do terceiro"
+              placeholder="Nome completo de quem está retirando"
+              value={thirdPartyName}
+              onChange={(e) => setThirdPartyName(e.target.value)}
+            />
+            <Input
+              aria-label="Evidência de autorização"
+              placeholder="Evidência/autorização do morador"
+              value={authorizationEvidence}
+              onChange={(e) => setAuthorizationEvidence(e.target.value)}
+            />
+          </>
         )}
       </Card>
 
       <Button
         size="lg"
         className="w-full"
-        disabled={selectedIds.length === 0 || !receiverName || isOffline}
+        disabled={selectedPackages.length === 0 || selectedPackages.length !== selectedIds.length || receiverName.length < 2 || isOffline}
         onClick={() => setSignatureMode(true)}
       >
         Ir para assinatura

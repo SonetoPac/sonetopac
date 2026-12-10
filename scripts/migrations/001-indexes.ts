@@ -9,6 +9,7 @@ export async function ensureAllIndexes(): Promise<void> {
     models.SessionModel,
     models.ApartmentModel,
     models.ResidentModel,
+    models.ApartmentEmployeeModel,
     models.StorageLocationModel,
     models.MediaAssetModel,
     models.PackageModel,

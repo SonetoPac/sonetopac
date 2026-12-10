@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { PackagePlus, PackageCheck, Clock, User, Moon, Sun, Shield } from 'lucide-react';
+import { PackagePlus, PackageCheck, Clock, ReceiptText, User, Moon, Sun, Shield } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { useTheme } from '@/providers/ThemeProvider';
 import { cn } from '@/lib/utils/cn';
@@ -14,6 +14,7 @@ const NAV_ITEMS = [
   { href: '/receber', label: 'Receber', icon: PackagePlus },
   { href: '/retirar', label: 'Retirar', icon: PackageCheck },
   { href: '/pendencias', label: 'Pendentes', icon: Clock },
+  { href: '/comprovantes', label: 'Recibos', icon: ReceiptText },
   { href: '/perfil', label: 'Perfil', icon: User },
 ];
 
@@ -74,10 +75,10 @@ export function PortariaShell({
         aria-label="Navegação da portaria"
         className="fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border)] bg-[var(--surface)] safe-pb"
       >
-        <div className="mx-auto max-w-3xl grid grid-cols-5">
+        <div className="mx-auto max-w-3xl grid grid-cols-6">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const active = pathname === item.href;
+            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
               <Link
                 key={item.href}

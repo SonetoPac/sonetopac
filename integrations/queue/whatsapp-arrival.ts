@@ -19,11 +19,19 @@ export function arrivalOutboxKey(packageId: string): string {
   return `outbox:pkg_arrived:${packageId}`;
 }
 
-export async function dispatchPackageArrival(packageId: string, requestId: string): Promise<void> {
+function arrivalOutboxKeys(packageId: string): RegExp {
+  return new RegExp(`^${arrivalOutboxKey(packageId)}(?:$|:employee:[a-f0-9]{24}$)`);
+}
+
+export async function dispatchPackageArrival(
+  packageId: string, requestId: string, retryId?: string
+): Promise<void> {
   const dedupeKey = arrivalOutboxKey(packageId);
   if (process.env.VERCEL_ENV === 'production') {
     try {
-      await send(WHATSAPP_ARRIVAL_TOPIC, { packageId }, { idempotencyKey: dedupeKey });
+      await send(WHATSAPP_ARRIVAL_TOPIC, { packageId }, {
+        idempotencyKey: retryId ? `${dedupeKey}:retry:${retryId}` : dedupeKey,
+      });
       return;
     } catch (error) {
       logEvent('warn', 'WhatsApp queue publish failed', {
@@ -33,7 +41,7 @@ export async function dispatchPackageArrival(packageId: string, requestId: strin
     }
   }
 
-  await processOutboxBatch(1, dedupeKey);
+  await processOutboxBatch(10, arrivalOutboxKeys(packageId));
 }
 
 export async function processQueuedPackageArrival(message: unknown): Promise<void> {
@@ -41,13 +49,13 @@ export async function processQueuedPackageArrival(message: unknown): Promise<voi
   if (!parsed.success) return;
 
   await connectDB();
-  const dedupeKey = arrivalOutboxKey(parsed.data.packageId);
-  await processOutboxBatch(1, dedupeKey);
+  const dedupeKey = arrivalOutboxKeys(parsed.data.packageId);
+  await processOutboxBatch(10, dedupeKey);
 
   const pending = await OutboxEventModel.findOne({
     dedupeKey,
     status: { $in: ['PENDING', 'PROCESSING'] },
-  }).select('status nextAttemptAt leaseUntil').lean();
+  }).sort({ nextAttemptAt: 1 }).select('status nextAttemptAt leaseUntil').lean();
   if (!pending) return;
 
   const retryAt = pending.status === 'PROCESSING' ? pending.leaseUntil : pending.nextAttemptAt;

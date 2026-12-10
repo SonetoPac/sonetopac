@@ -41,6 +41,8 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     hasBusinessAccountId: boolean;
     hasWebhookSecret: boolean;
     apiReachable: boolean;
+    sendAvailability?: 'AVAILABLE' | 'LIMITED' | 'BLOCKED';
+    businessVerificationRequired?: boolean;
     status?: number;
     details?: string;
   }> {
@@ -66,7 +68,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     }
 
     const endpoint = hasPhoneNumberId
-      ? `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`
+      ? `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${phoneNumberId}?fields=display_phone_number,verified_name,health_status`
       : `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/me?fields=id,name`;
 
     try {
@@ -90,6 +92,10 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         display_phone_number?: string;
         verified_name?: string;
         name?: string;
+        health_status?: {
+          can_send_message?: 'AVAILABLE' | 'LIMITED' | 'BLOCKED';
+          entities?: Array<{ errors?: Array<{ error_code?: number }> }>;
+        };
       };
       return {
         configured: hasToken && hasPhoneNumberId,
@@ -98,6 +104,10 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         hasBusinessAccountId,
         hasWebhookSecret,
         apiReachable: true,
+        sendAvailability: data.health_status?.can_send_message,
+        businessVerificationRequired: data.health_status?.entities?.some(
+          (entity) => entity.errors?.some((error) => error.error_code === 141010)
+        ),
         status: res.status,
         details: data.verified_name || data.display_phone_number || data.name || 'Token válido',
       };

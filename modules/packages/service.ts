@@ -7,6 +7,7 @@ import { AppError } from '@/lib/errors';
 import { PACKAGE_ARRIVED_TEMPLATE } from '@/integrations/whatsapp/templates';
 import { normalizeText } from '@/lib/smart-labels/interpreter';
 import {
+  ApartmentEmployeeModel,
   ApartmentModel,
   AuditLogModel,
   MediaAssetModel,
@@ -203,42 +204,50 @@ export async function receivePackage(
     const settings = await SettingsModel.findOne({ condominiumId: auth.condominiumId }).session(
       session
     );
-    const whatsappEnabled = settings ? settings.whatsappNotificationsEnabled : true;
-    const whatsappNotificationQueued = Boolean(
-      whatsappEnabled && resident?.whatsappOptIn?.enabled && resident.phoneE164
-    );
-
-    if (resident && whatsappNotificationQueued) {
+    let whatsappNotificationQueued = false;
+    if (resident && settings?.whatsappNotificationsEnabled !== false) {
       const dedupeKey = `pkg_arrived:${String(pkg._id)}`;
-      const [notification] = await NotificationModel.create(
-        [
-          {
-            condominiumId: auth.condominiumId,
-            packageId: pkg._id,
-            residentId: resident._id,
-            purpose: 'PACKAGE_ARRIVED',
-            templateName: PACKAGE_ARRIVED_TEMPLATE.name,
-            templateLanguage: PACKAGE_ARRIVED_TEMPLATE.language,
-            status: 'PENDING',
-            dedupeKey,
-          },
-        ],
-        { session }
-      );
+      const employees = await ApartmentEmployeeModel.find({
+        condominiumId: auth.condominiumId,
+        apartmentId: apartment._id,
+        status: 'ACTIVE',
+        whatsappOptInAt: { $type: 'date' },
+        phoneE164: { $type: 'string', $ne: '' },
+        notificationResidentIds: resident._id,
+      }).select('_id').session(session);
+      const common = {
+        condominiumId: auth.condominiumId,
+        packageId: pkg._id,
+        residentId: resident._id,
+        purpose: 'PACKAGE_ARRIVED',
+        templateName: PACKAGE_ARRIVED_TEMPLATE.name,
+        templateLanguage: PACKAGE_ARRIVED_TEMPLATE.language,
+        status: 'PENDING',
+      };
+      const deliveries = employees.map((employee) => ({
+        ...common,
+        apartmentEmployeeId: employee._id,
+        dedupeKey: `${dedupeKey}:employee:${String(employee._id)}`,
+      }));
+      if (resident.whatsappOptIn?.enabled && resident.phoneE164) {
+        deliveries.unshift({ ...common, apartmentEmployeeId: undefined, dedupeKey });
+      }
 
-      await OutboxEventModel.create(
-        [
-          {
+      if (deliveries.length) {
+        const notifications = await NotificationModel.create(deliveries, { session, ordered: true });
+        await OutboxEventModel.create(
+          notifications.map((notification) => ({
             condominiumId: auth.condominiumId,
             eventType: 'SEND_WHATSAPP_NOTIFICATION',
             referenceId: notification._id,
-            dedupeKey: `outbox:${dedupeKey}`,
+            dedupeKey: `outbox:${notification.dedupeKey}`,
             status: 'PENDING',
             nextAttemptAt: now,
-          },
-        ],
-        { session }
-      );
+          })),
+          { session, ordered: true }
+        );
+        whatsappNotificationQueued = true;
+      }
     }
 
     const responseBody = {
