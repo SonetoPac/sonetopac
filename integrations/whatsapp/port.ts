@@ -1,5 +1,5 @@
 export type WhatsAppSendOutcome =
-  | { kind: 'ACCEPTED'; providerMessageId: string }
+  | { kind: 'ACCEPTED'; providerMessageId: string; templateName?: string }
   | { kind: 'RETRYABLE_ERROR'; code: string; message: string; retryAfterSeconds?: number }
   | { kind: 'PERMANENT_ERROR'; code: string; message: string }
   | { kind: 'INDETERMINATE'; reason: string };

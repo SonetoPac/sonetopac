@@ -12,6 +12,10 @@ import {
 
 type TemplateParameter = { type: 'text'; text: string; parameter_name?: 'nome' | 'codigo' };
 
+const ARRIVAL_FALLBACK_ERRORS = new Set([
+  'META_132000', 'META_132001', 'META_132012', 'META_132015', 'META_132016',
+]);
+
 async function fetchGraph(url: string, options: RequestInit, accessToken: string): Promise<Response> {
   const request = (token: string) => {
     const headers = new Headers(options.headers);
@@ -196,15 +200,43 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
   }
 
   async sendPackageArrived(input: SendPackageNotificationInput): Promise<WhatsAppSendOutcome> {
+    const env = getEnv();
+    const nameParameter = { type: 'text', parameter_name: 'nome', text: input.recipientName } as const;
+    if (env.WHATSAPP_ARRIVAL_TEMPLATE_NAME === 'retirada_pacote') {
+      const primary = await this.sendTemplate(
+        input.toPhoneE164,
+        'retirada_pacote',
+        PACKAGE_ARRIVED_TEMPLATE.language,
+        [nameParameter],
+        env.WHATSAPP_PACKAGE_HEADER_IMAGE_URL
+      );
+      if (primary.kind !== 'PERMANENT_ERROR' || !ARRIVAL_FALLBACK_ERRORS.has(primary.code)) {
+        return primary;
+      }
+
+      const fallback = await this.sendTemplate(
+        input.toPhoneE164,
+        'encomenda_entregue',
+        PACKAGE_ARRIVED_TEMPLATE.language,
+        [
+          { type: 'text', text: input.recipientName },
+          { type: 'text', text: input.protocol },
+        ],
+        undefined,
+        `?protocolo=${encodeURIComponent(input.protocol)}`
+      );
+      return fallback.kind === 'ACCEPTED' ? { ...fallback, templateName: 'encomenda_entregue' } : fallback;
+    }
+
     return this.sendTemplate(
       input.toPhoneE164,
       PACKAGE_ARRIVED_TEMPLATE.name,
       PACKAGE_ARRIVED_TEMPLATE.language,
       [
-        { type: 'text', parameter_name: 'nome', text: input.recipientName },
+        nameParameter,
         { type: 'text', parameter_name: 'codigo', text: input.protocol },
       ],
-      getEnv().WHATSAPP_PACKAGE_HEADER_IMAGE_URL
+      env.WHATSAPP_PACKAGE_HEADER_IMAGE_URL
     );
   }
 
@@ -225,7 +257,8 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     templateName: string,
     templateLanguage: string,
     parameters: TemplateParameter[],
-    headerImageUrl?: string
+    headerImageUrl?: string,
+    buttonUrlSuffix?: string
   ): Promise<WhatsAppSendOutcome> {
     const env = getEnv();
     const accessToken = env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_KEY;
@@ -247,6 +280,14 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
       });
     }
     if (parameters.length) components.push({ type: 'body', parameters });
+    if (buttonUrlSuffix) {
+      components.push({
+        type: 'button',
+        sub_type: 'url',
+        index: '0',
+        parameters: [{ type: 'text', text: buttonUrlSuffix }],
+      });
+    }
 
     try {
       const msgRes = await fetchGraph(`${baseUrl}/messages`, {
@@ -343,7 +384,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         protocol,
       });
       if (outcome.kind === 'ACCEPTED') {
-        return { sent: true, status: 200, messageId: outcome.providerMessageId };
+        return { sent: true, status: 200, messageId: outcome.providerMessageId, details: outcome.templateName };
       }
       if (outcome.kind === 'INDETERMINATE') {
         return { sent: false, details: outcome.reason };

@@ -13,6 +13,7 @@ import {
   LEGACY_PICKUP_REMINDER_TEMPLATE,
   PACKAGE_ARRIVED_TEMPLATE,
 } from '@/integrations/whatsapp/templates';
+import { getEnv } from '@/lib/env';
 
 const LEASE_MS = 60_000;
 
@@ -123,7 +124,7 @@ export async function processOutboxBatch(limit = 10, dedupeKey?: string | RegExp
     // Upgrade queued arrival notices, including retries created before the template change.
     const isArrival = notification.purpose === 'PACKAGE_ARRIVED';
     const templateName = isArrival
-      ? PACKAGE_ARRIVED_TEMPLATE.name
+      ? getEnv().WHATSAPP_ARRIVAL_TEMPLATE_NAME
       : notification.templateName === PACKAGE_ARRIVED_TEMPLATE.name
         ? LEGACY_PICKUP_REMINDER_TEMPLATE
         : notification.templateName;
@@ -163,7 +164,13 @@ export async function processOutboxBatch(limit = 10, dedupeKey?: string | RegExp
     if (outcome.kind === 'ACCEPTED') {
       await NotificationModel.updateOne(
         { _id: notification._id },
-        { $set: { status: 'ACCEPTED', providerMessageId: outcome.providerMessageId } }
+        {
+          $set: {
+            status: 'ACCEPTED',
+            providerMessageId: outcome.providerMessageId,
+            templateName: outcome.templateName ?? templateName,
+          },
+        }
       );
       await OutboxEventModel.updateOne(
         { _id: event._id, claimToken },

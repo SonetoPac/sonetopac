@@ -34,6 +34,7 @@ export default function NotificacoesAdminPage() {
         hasPhoneNumberId: boolean;
         hasWebhookSecret: boolean;
         apiReachable: boolean;
+        arrivalTemplate: 'pacote' | 'retirada_pacote';
         sendAvailability?: 'AVAILABLE' | 'LIMITED' | 'BLOCKED';
         businessVerificationRequired?: boolean;
         status?: number;
@@ -114,6 +115,8 @@ export default function NotificacoesAdminPage() {
     testMutation.mutate(new FormData(event.currentTarget));
   }
 
+  const arrivalTemplate = statusQuery.data?.arrivalTemplate;
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
@@ -165,18 +168,24 @@ export default function NotificacoesAdminPage() {
       <Card className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="font-semibold text-sm">
-            Modelo {PACKAGE_ARRIVED_TEMPLATE.name} · {PACKAGE_ARRIVED_TEMPLATE.language}
+            Modelo {arrivalTemplate ?? 'de recebimento'} · {PACKAGE_ARRIVED_TEMPLATE.language}
           </p>
-          <Button
+          {arrivalTemplate === PACKAGE_ARRIVED_TEMPLATE.name && <Button
             size="sm"
             variant="outline"
             loading={templateMutation.isPending}
             onClick={() => templateMutation.mutate()}
           >
             Enviar modelo para análise
-          </Button>
+          </Button>}
         </div>
-        <p className="text-sm text-[var(--fg-muted)]">{renderPackageArrivedPreview()}</p>
+        {arrivalTemplate && (
+          <p className="text-sm text-[var(--fg-muted)]">
+            {arrivalTemplate === 'retirada_pacote'
+              ? 'Aviso de retirada com imagem. Modelo alternativo: encomenda_entregue.'
+              : renderPackageArrivedPreview()}
+          </p>
+        )}
         <form className="space-y-3" onSubmit={handleTestSubmit}>
           <div className="grid gap-2 sm:grid-cols-3">
             <label className="space-y-1 text-sm">

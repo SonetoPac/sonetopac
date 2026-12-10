@@ -143,6 +143,68 @@ describe('Phase 07 — WHATSAPP_KEY support & credential verification', () => {
     ]);
   });
 
+  it('falls back to the approved Portaria template when Meta rejects the image template', async () => {
+    process.env.WHATSAPP_ARRIVAL_TEMPLATE_NAME = 'retirada_pacote';
+    process.env.WHATSAPP_ACCESS_TOKEN = 'test-token';
+    process.env.WHATSAPP_PHONE_NUMBER_ID = '123456';
+    const link = 'https://example.com/logo.png';
+    process.env.WHATSAPP_PACKAGE_HEADER_IMAGE_URL = link;
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ error: { code: 132001 } }, { status: 400 }))
+      .mockResolvedValueOnce(Response.json({ messages: [{ id: 'wamid.fallback' }] }));
+
+    const outcome = await new WhatsAppCloudApiAdapter().sendPackageArrived({
+      toPhoneE164: '+5585999998888',
+      recipientName: 'Maria Silva',
+      protocol: 'SP-2026-0001',
+    });
+
+    expect(outcome).toEqual({ kind: 'ACCEPTED', providerMessageId: 'wamid.fallback', templateName: 'encomenda_entregue' });
+    expect(fetchMock.mock.calls.map(([, request]) => JSON.parse(String(request?.body)).template)).toEqual([
+      {
+        name: 'retirada_pacote',
+        language: { code: 'pt_BR' },
+        components: [
+          { type: 'header', parameters: [{ type: 'image', image: { link } }] },
+          { type: 'body', parameters: [{ type: 'text', parameter_name: 'nome', text: 'Maria Silva' }] },
+        ],
+      },
+      {
+        name: 'encomenda_entregue',
+        language: { code: 'pt_BR' },
+        components: [
+          { type: 'body', parameters: [
+            { type: 'text', text: 'Maria Silva' },
+            { type: 'text', text: 'SP-2026-0001' },
+          ] },
+          { type: 'button', sub_type: 'url', index: '0', parameters: [
+            { type: 'text', text: '?protocolo=SP-2026-0001' },
+          ] },
+        ],
+      },
+    ]);
+  });
+
+  it.each([
+    ['an accepted message', { messages: [{ id: 'wamid.primary' }] }, 200, 'ACCEPTED'],
+    ['an ambiguous success', {}, 200, 'INDETERMINATE'],
+    ['an unregistered sender', { error: { code: 133010 } }, 400, 'PERMANENT_ERROR'],
+  ])('does not fall back after %s', async (_label, body, status, kind) => {
+    process.env.WHATSAPP_ARRIVAL_TEMPLATE_NAME = 'retirada_pacote';
+    process.env.WHATSAPP_ACCESS_TOKEN = 'test-token';
+    process.env.WHATSAPP_PHONE_NUMBER_ID = '123456';
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(body, { status }));
+
+    const outcome = await new WhatsAppCloudApiAdapter().sendPackageArrived({
+      toPhoneE164: '+5585999998888',
+      recipientName: 'Maria Silva',
+      protocol: 'SP-2026-0001',
+    });
+
+    expect(outcome.kind).toBe(kind);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('falls back to WHATSAPP_KEY when Meta rejects the primary token', async () => {
     process.env.WHATSAPP_ACCESS_TOKEN = 'expired-token';
     process.env.WHATSAPP_KEY = 'working-token';

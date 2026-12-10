@@ -5,6 +5,7 @@ import { allocateProtocol } from '@/lib/protocol';
 import { checkIdempotency, saveIdempotency } from '@/lib/idempotency';
 import { AppError } from '@/lib/errors';
 import { PACKAGE_ARRIVED_TEMPLATE } from '@/integrations/whatsapp/templates';
+import { getEnv } from '@/lib/env';
 import { normalizeText } from '@/lib/smart-labels/interpreter';
 import {
   ApartmentEmployeeModel,
@@ -220,7 +221,7 @@ export async function receivePackage(
         packageId: pkg._id,
         residentId: resident._id,
         purpose: 'PACKAGE_ARRIVED',
-        templateName: PACKAGE_ARRIVED_TEMPLATE.name,
+        templateName: getEnv().WHATSAPP_ARRIVAL_TEMPLATE_NAME,
         templateLanguage: PACKAGE_ARRIVED_TEMPLATE.language,
         status: 'PENDING',
       };
