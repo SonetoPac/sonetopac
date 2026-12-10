@@ -57,7 +57,12 @@ export async function POST(request: Request) {
       entry?: Array<{
         changes?: Array<{
           value?: {
-            statuses?: Array<{ id?: string; status?: string; timestamp?: string }>;
+            statuses?: Array<{
+              id?: string;
+              status?: string;
+              timestamp?: string;
+              errors?: Array<{ code?: number }>;
+            }>;
           };
         }>;
       }>;
@@ -69,6 +74,7 @@ export async function POST(request: Request) {
         for (const st of change.value?.statuses ?? []) {
           if (!st.id || !st.status) continue;
           const mappedStatus = st.status.toUpperCase();
+          const providerErrorCode = st.errors?.find(({ code }) => Number.isSafeInteger(code))?.code;
           const dedupeKey = `${st.id}:${mappedStatus}:${st.timestamp ?? ''}`;
 
           try {
@@ -77,9 +83,13 @@ export async function POST(request: Request) {
               dedupeKey,
               providerMessageId: st.id,
               statusValue: mappedStatus,
+              providerErrorCode,
             });
-          } catch {
+          } catch (error) {
             // Duplicate webhook event — ignore idempotently
+            if (!(error && typeof error === 'object' && 'code' in error && error.code === 11000)) {
+              throw error;
+            }
             continue;
           }
 
@@ -92,6 +102,12 @@ export async function POST(request: Request) {
               await notification.save();
             } else if (mappedStatus === 'FAILED' && currentRank < STATUS_RANK.DELIVERED) {
               notification.status = 'FAILED';
+              notification.lastErrorCode =
+                providerErrorCode === undefined ? undefined : `META_${providerErrorCode}`;
+              notification.lastErrorMessage =
+                providerErrorCode === undefined
+                  ? 'O WhatsApp informou falha na entrega.'
+                  : `O WhatsApp informou falha na entrega (Meta ${providerErrorCode}).`;
               await notification.save();
             }
           }

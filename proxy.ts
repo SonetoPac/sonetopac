@@ -16,6 +16,7 @@ export function proxy(request: NextRequest) {
   );
 
   const isPublic =
+    pathname === '/privacidade' ||
     PUBLIC_PATHS.some((p) => pathname.startsWith(p)) ||
     pathname.startsWith('/_next') ||
     pathname.startsWith('/icons') ||

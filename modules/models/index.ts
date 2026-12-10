@@ -322,6 +322,7 @@ const WebhookEventSchema = new Schema(
     dedupeKey: { type: String, required: true },
     providerMessageId: { type: String },
     statusValue: { type: String },
+    providerErrorCode: { type: Number },
     processedAt: { type: Date, default: () => new Date() },
   },
   { timestamps: true, collection: 'webhook_events' }
