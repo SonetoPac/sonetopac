@@ -12,6 +12,27 @@ import {
 
 type TemplateParameter = { type: 'text'; text: string; parameter_name?: 'nome' | 'codigo' };
 
+async function fetchGraph(url: string, options: RequestInit, accessToken: string): Promise<Response> {
+  const request = (token: string) => {
+    const headers = new Headers(options.headers);
+    headers.set('Authorization', `Bearer ${token}`);
+    return fetch(url, { ...options, headers });
+  };
+
+  const response = await request(accessToken);
+  const fallback = getEnv().WHATSAPP_KEY;
+  if (!fallback || fallback === accessToken || response.ok) return response;
+
+  if (response.status === 401) return request(fallback);
+  if (response.status === 400) {
+    const data = (await response.clone().json().catch(() => null)) as {
+      error?: { code?: number };
+    } | null;
+    if (data?.error?.code === 190) return request(fallback);
+  }
+  return response;
+}
+
 export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
   async verifyCredentials(): Promise<{
     configured: boolean;
@@ -49,11 +70,10 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
       : `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/me?fields=id,name`;
 
     try {
-      const res = await fetch(endpoint, {
+      const res = await fetchGraph(endpoint, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${accessToken}` },
         signal: AbortSignal.timeout(10_000),
-      });
+      }, accessToken);
       if (!res.ok) {
         return {
           configured: hasToken && hasPhoneNumberId,
@@ -112,17 +132,17 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     }
 
     try {
-      const res = await fetch(
+      const res = await fetchGraph(
         `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${businessAccountId}/message_templates`,
         {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(PACKAGE_ARRIVED_TEMPLATE),
           signal: AbortSignal.timeout(15_000),
-        }
+        },
+        accessToken
       );
       const data = (await res.json()) as { id?: string; error?: { message?: string } };
       if (!res.ok) {
@@ -190,10 +210,9 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     const baseUrl = `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${phoneNumberId}`;
 
     try {
-      const msgRes = await fetch(`${baseUrl}/messages`, {
+      const msgRes = await fetchGraph(`${baseUrl}/messages`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -208,7 +227,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
           },
         }),
         signal: AbortSignal.timeout(15_000),
-      });
+      }, accessToken);
 
       if (msgRes.status === 429 || msgRes.status >= 500) {
         const retryAfter = Number(msgRes.headers.get('retry-after') ?? 0) || undefined;
@@ -317,10 +336,9 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     }
 
     try {
-      const res = await fetch(baseUrl, {
+      const res = await fetchGraph(baseUrl, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -330,7 +348,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
           template: templateObj,
         }),
         signal: AbortSignal.timeout(15_000),
-      });
+      }, accessToken);
       const data = (await res.json()) as {
         messages?: Array<{ id?: string }>;
         error?: { message?: string };
@@ -345,10 +363,9 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
 
       let imageMessageId: string | undefined;
       if (input.imageUrl) {
-        const imgRes = await fetch(baseUrl, {
+        const imgRes = await fetchGraph(baseUrl, {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${accessToken}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -361,7 +378,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
             },
           }),
           signal: AbortSignal.timeout(15_000),
-        });
+        }, accessToken);
         if (imgRes.ok) {
           const imgData = (await imgRes.json()) as { messages?: Array<{ id?: string }> };
           imageMessageId = imgData.messages?.[0]?.id;

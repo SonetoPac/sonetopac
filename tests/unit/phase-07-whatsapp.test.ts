@@ -48,7 +48,7 @@ describe('Phase 07 — WHATSAPP_KEY support & credential verification', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0];
-    expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer EAA-fake-test-key');
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer EAA-fake-test-key');
     expect(res.hasToken).toBe(true);
     expect(res.apiReachable).toBe(true);
     expect(res.details).toBe('SonetoPac App');
@@ -112,5 +112,25 @@ describe('Phase 07 — WHATSAPP_KEY support & credential verification', () => {
         },
       });
     }
+  });
+
+  it('falls back to WHATSAPP_KEY when Meta rejects the primary token', async () => {
+    process.env.WHATSAPP_ACCESS_TOKEN = 'expired-token';
+    process.env.WHATSAPP_KEY = 'working-token';
+    process.env.WHATSAPP_PHONE_NUMBER_ID = '123456';
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ error: { code: 190 } }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ messages: [{ id: 'wamid.test' }] }));
+
+    const outcome = await new WhatsAppCloudApiAdapter().sendPackageArrived({
+      toPhoneE164: '+5585999998888',
+      recipientName: 'Maria Silva',
+      protocol: 'SP-2026-0001',
+    });
+
+    expect(outcome.kind).toBe('ACCEPTED');
+    expect(fetchMock.mock.calls.map(([, request]) =>
+      new Headers(request?.headers).get('Authorization')
+    )).toEqual(['Bearer expired-token', 'Bearer working-token']);
   });
 });
