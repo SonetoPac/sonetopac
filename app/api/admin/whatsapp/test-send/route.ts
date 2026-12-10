@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     let parameters = Array.isArray(body.parameters) ? body.parameters : undefined;
     if (isArrival) {
       if (body.templateLanguage !== PACKAGE_ARRIVED_TEMPLATE.language || body.imageUrl || body.caption) {
-        throw new AppError('BAD_REQUEST', 'O modelo pacote usa somente texto em pt_BR.');
+        throw new AppError('BAD_REQUEST', 'Use o idioma pt_BR e os parâmetros do modelo pacote.');
       }
       if (body.parameters && !Array.isArray(body.parameters)) {
         parameters = [body.parameters.nome, body.parameters.codigo];

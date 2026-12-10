@@ -42,6 +42,7 @@ const envSchema = z.object({
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
   WHATSAPP_TEMPLATE_NAME: z.string().default(LEGACY_PICKUP_REMINDER_TEMPLATE),
   WHATSAPP_TEMPLATE_LANGUAGE: z.string().default('pt_BR'),
+  WHATSAPP_PACKAGE_HEADER_IMAGE_URL: z.url({ protocol: /^https$/ }).or(z.literal('')).optional(),
   WHATSAPP_TEST_RECIPIENT: z.string().optional(),
 
   // Storage

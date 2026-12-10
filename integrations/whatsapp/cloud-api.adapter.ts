@@ -174,7 +174,8 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
       [
         { type: 'text', parameter_name: 'nome', text: input.recipientName },
         { type: 'text', parameter_name: 'codigo', text: input.protocol },
-      ]
+      ],
+      getEnv().WHATSAPP_PACKAGE_HEADER_IMAGE_URL
     );
   }
 
@@ -194,7 +195,8 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     toPhoneE164: string,
     templateName: string,
     templateLanguage: string,
-    parameters: TemplateParameter[]
+    parameters: TemplateParameter[],
+    headerImageUrl?: string
   ): Promise<WhatsAppSendOutcome> {
     const env = getEnv();
     const accessToken = env.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_KEY;
@@ -208,6 +210,14 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
     }
 
     const baseUrl = `https://graph.facebook.com/${env.WHATSAPP_API_VERSION}/${phoneNumberId}`;
+    const components = [];
+    if (headerImageUrl) {
+      components.push({
+        type: 'header',
+        parameters: [{ type: 'image', image: { link: headerImageUrl } }],
+      });
+    }
+    if (parameters.length) components.push({ type: 'body', parameters });
 
     try {
       const msgRes = await fetchGraph(`${baseUrl}/messages`, {
@@ -223,7 +233,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
           template: {
             name: templateName,
             language: { code: templateLanguage },
-            ...(parameters.length ? { components: [{ type: 'body', parameters }] } : {}),
+            ...(components.length ? { components } : {}),
           },
         }),
         signal: AbortSignal.timeout(15_000),

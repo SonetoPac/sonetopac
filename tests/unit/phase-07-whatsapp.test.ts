@@ -67,6 +67,7 @@ describe('Phase 07 — WHATSAPP_KEY support & credential verification', () => {
   });
 
   it('uses the same named body parameters for arrival notices and test messages', async () => {
+    delete process.env.WHATSAPP_PACKAGE_HEADER_IMAGE_URL;
     delete process.env.WHATSAPP_ACCESS_TOKEN;
     delete process.env.WHATSAPP_PHONE_NUMBER_ID;
     process.env.WHATSAPP_KEY = 'EAA-fake-test-key';
@@ -112,6 +113,34 @@ describe('Phase 07 — WHATSAPP_KEY support & credential verification', () => {
         },
       });
     }
+  });
+
+  it('includes the configured public image as the header of the same template message', async () => {
+    process.env.WHATSAPP_ACCESS_TOKEN = 'test-token';
+    process.env.WHATSAPP_PHONE_NUMBER_ID = '123456';
+    const link = 'https://example.com/icons/icon-512.png';
+    process.env.WHATSAPP_PACKAGE_HEADER_IMAGE_URL = link;
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ messages: [{ id: 'wamid.test' }] }));
+
+    await new WhatsAppCloudApiAdapter().sendTestTemplate({
+      toPhoneE164: '+5585999998888',
+      templateName: 'pacote',
+      templateLanguage: 'pt_BR',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, request] = fetchMock.mock.calls[0];
+    expect(JSON.parse(String(request?.body)).template.components).toEqual([
+      { type: 'header', parameters: [{ type: 'image', image: { link } }] },
+      {
+        type: 'body',
+        parameters: [
+          { type: 'text', parameter_name: 'nome', text: 'Maria Silva' },
+          { type: 'text', parameter_name: 'codigo', text: 'SP-2026-0001' },
+        ],
+      },
+    ]);
   });
 
   it('falls back to WHATSAPP_KEY when Meta rejects the primary token', async () => {
