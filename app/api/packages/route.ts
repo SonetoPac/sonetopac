@@ -1,9 +1,9 @@
 import { after } from 'next/server';
+import { dispatchPackageArrival } from '@/integrations/queue/whatsapp-arrival';
 import { jsonError, jsonSuccess, requireIdempotencyKey } from '@/lib/http/response';
 import { createCorrelationId } from '@/lib/logger';
 import { requireAuth } from '@/modules/auth/session';
 import { PackageModel } from '@/modules/models';
-import { processOutboxBatch } from '@/modules/notifications/worker';
 import { receivePackage } from '@/modules/packages/service';
 
 export async function GET(request: Request) {
@@ -47,9 +47,9 @@ export async function POST(request: Request) {
     const idempotencyKey = requireIdempotencyKey(request);
     const body = await request.json();
     const result = await receivePackage(auth, body, idempotencyKey, requestId);
-    after(async () => {
-      await processOutboxBatch(1, `outbox:pkg_arrived:${result.data.id}`);
-    });
+    if (result.data.whatsappNotificationQueued !== false) {
+      after(() => dispatchPackageArrival(result.data.id, requestId));
+    }
     return jsonSuccess(result.data, result.statusCode, requestId);
   } catch (err) {
     return jsonError(err, requestId);

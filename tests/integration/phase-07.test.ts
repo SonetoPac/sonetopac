@@ -1,10 +1,17 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { after } from 'next/server';
+import { send } from '@vercel/queue';
+import { POST as registerPackage } from '@/app/api/packages/route';
+import { requireAuth } from '@/modules/auth/session';
+import { resetEnvCache } from '@/lib/env';
 import { startTestMongo, clearTestMongo, stopTestMongo } from '@/tests/setup/mongo-replset';
 import {
   ApartmentModel,
   CondominiumModel,
   MediaAssetModel,
   NotificationModel,
+  OutboxEventModel,
+  PackageModel,
   ResidentModel,
   UserModel,
 } from '@/modules/models';
@@ -12,6 +19,18 @@ import { getStorageAdapter } from '@/integrations/storage';
 import { getWhatsAppSimulator } from '@/integrations/whatsapp';
 import { receivePackage } from '@/modules/packages/service';
 import { processOutboxBatch } from '@/modules/notifications/worker';
+import {
+  ArrivalPendingError,
+  processQueuedPackageArrival,
+} from '@/integrations/queue/whatsapp-arrival';
+
+vi.mock('next/server', async (importOriginal) => ({
+  ...await importOriginal<typeof import('next/server')>(),
+  after: vi.fn(),
+}));
+vi.mock('@vercel/queue', () => ({ send: vi.fn() }));
+vi.mock('@/modules/auth/session', () => ({ requireAuth: vi.fn() }));
+vi.mock('@/lib/db/connection', () => ({ connectDB: vi.fn() }));
 
 describe('Phase 07 — WhatsApp Outbox Worker & Simulator', () => {
   beforeAll(async () => {
@@ -24,10 +43,17 @@ describe('Phase 07 — WhatsApp Outbox Worker & Simulator', () => {
 
   beforeEach(async () => {
     await clearTestMongo();
+    vi.clearAllMocks();
     getWhatsAppSimulator().setNextOutcome(null);
   });
 
-  async function setupEligiblePackage() {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    resetEnvCache();
+  });
+
+  async function setupRecipient() {
     const condo = await CondominiumModel.create({ name: 'Condo WA' });
     const user = await UserModel.create({
       condominiumId: condo._id,
@@ -56,29 +82,156 @@ describe('Phase 07 — WhatsApp Outbox Worker & Simulator', () => {
       status: 'VERIFIED',
     });
 
-    await receivePackage(
-      {
+    return {
+      condo,
+      resident,
+      apt,
+      auth: {
         userId: String(user._id),
         condominiumId: String(condo._id),
         name: user.name,
         loginIdentifier: user.loginIdentifier,
-        role: 'CONCIERGE',
+        role: 'CONCIERGE' as const,
         mfaEnabled: false,
         mfaVerified: true,
         sessionId: 's-wa',
       },
-      {
+      payload: {
         apartmentId: String(apt._id),
         residentId: String(resident._id),
         recipientName: 'Carlos',
         photoIds: [String(asset._id)],
       },
+    };
+  }
+
+  async function setupEligiblePackage() {
+    const data = await setupRecipient();
+    const received = await receivePackage(
+      data.auth,
+      data.payload,
       `idem-wa-${Date.now()}-${Math.random()}`,
       'req-wa'
     );
 
-    return { condo, resident };
+    return { ...data, packageId: received.data.id };
   }
+
+  it('queues a registered resident after HTTP receipt and sends their named Meta template once', async () => {
+    const { auth, payload, resident, apt, condo } = await setupRecipient();
+    const otherApartment = await ApartmentModel.create({ condominiumId: condo._id, number: '102' });
+    await ResidentModel.create({
+      condominiumId: condo._id,
+      apartmentId: otherApartment._id,
+      name: resident.name,
+      nameNormalized: 'carlos',
+      phoneE164: '+5585999998887',
+      whatsappOptIn: { enabled: true },
+    });
+    vi.mocked(requireAuth).mockResolvedValue(auth);
+    vi.stubEnv('VERCEL_ENV', 'production');
+    vi.stubEnv('WHATSAPP_ADAPTER', 'cloud_api');
+    vi.stubEnv('WHATSAPP_ENABLED', 'true');
+    vi.stubEnv('WHATSAPP_ACCESS_TOKEN', 'test-token');
+    vi.stubEnv('WHATSAPP_PHONE_NUMBER_ID', '123456');
+    vi.stubEnv('WHATSAPP_PACKAGE_HEADER_IMAGE_URL', '');
+    resetEnvCache();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({ messages: [{ id: 'wamid.queued' }] })
+    );
+    const makeRequest = () => new Request('http://localhost/api/packages', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'receiving-whatsapp-01' },
+      body: JSON.stringify({ ...payload, residentId: undefined, recipientName: 'Cárlos' }),
+    });
+
+    const response = await registerPackage(makeRequest());
+    const { data } = await response.json();
+    expect(response.status).toBe(201);
+    expect(data.whatsappNotificationQueued).toBe(true);
+    expect(await PackageModel.findById(data.id).lean()).toMatchObject({
+      residentId: resident._id,
+      apartmentId: apt._id,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(after).toHaveBeenCalledOnce();
+    const scheduledDispatch = vi.mocked(after).mock.calls[0][0];
+    if (typeof scheduledDispatch !== 'function') throw new Error('Expected a deferred dispatch');
+    await scheduledDispatch();
+    expect(send).toHaveBeenCalledWith(
+      'whatsapp-package-arrival', { packageId: data.id }, { idempotencyKey: `outbox:pkg_arrived:${data.id}` }
+    );
+
+    expect((await registerPackage(makeRequest())).status).toBe(201);
+    await Promise.all([
+      processQueuedPackageArrival({ packageId: data.id }),
+      processQueuedPackageArrival({ packageId: data.id }).catch((error) => {
+        if (!(error instanceof ArrivalPendingError)) throw error;
+      }),
+    ]);
+    await processQueuedPackageArrival({ packageId: data.id });
+    await OutboxEventModel.updateOne(
+      { dedupeKey: `outbox:pkg_arrived:${data.id}` },
+      { $set: { status: 'PROCESSING', leaseUntil: new Date(0) } }
+    );
+    await processQueuedPackageArrival({ packageId: data.id });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+      to: '5585999998888',
+      template: {
+        name: 'pacote',
+        language: { code: 'pt_BR' },
+        components: [{
+          type: 'body',
+          parameters: [
+            { type: 'text', parameter_name: 'nome', text: 'Carlos' },
+            { type: 'text', parameter_name: 'codigo', text: data.protocol },
+          ],
+        }],
+      },
+    });
+    expect(await NotificationModel.countDocuments({ packageId: data.id, status: 'ACCEPTED' })).toBe(1);
+  });
+
+  it('keeps ambiguous names unlinked and never schedules a WhatsApp notice', async () => {
+    const { auth, payload, resident, apt, condo } = await setupRecipient();
+    await ResidentModel.create({
+      condominiumId: condo._id,
+      apartmentId: apt._id,
+      name: resident.name,
+      nameNormalized: 'carlos',
+      phoneE164: '+5585999998887',
+      whatsappOptIn: { enabled: false },
+    });
+    vi.mocked(requireAuth).mockResolvedValue(auth);
+    const response = await registerPackage(new Request('http://localhost/api/packages', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'receiving-ambiguous-01' },
+      body: JSON.stringify({ ...payload, residentId: undefined }),
+    }));
+
+    expect(response.status).toBe(201);
+    expect((await response.json()).data.whatsappNotificationQueued).toBe(false);
+    expect(after).not.toHaveBeenCalled();
+    expect(await NotificationModel.countDocuments({ condominiumId: condo._id })).toBe(0);
+  });
+
+  it('retries a temporary error through the queue using the stored backoff', async () => {
+    const { packageId } = await setupEligiblePackage();
+    getWhatsAppSimulator().setNextOutcome({
+      kind: 'RETRYABLE_ERROR',
+      code: 'MSG_HTTP_429',
+      message: 'Rate limited',
+      retryAfterSeconds: 30,
+    });
+    await expect(processQueuedPackageArrival({ packageId })).rejects.toBeInstanceOf(ArrivalPendingError);
+    const dedupeKey = `outbox:pkg_arrived:${packageId}`;
+    expect(await OutboxEventModel.findOne({ dedupeKey }).lean()).toMatchObject({ status: 'PENDING', attempts: 1 });
+    await OutboxEventModel.updateOne({ dedupeKey }, { $set: { nextAttemptAt: new Date(0) } });
+    await processQueuedPackageArrival({ packageId });
+    expect(await OutboxEventModel.findOne({ dedupeKey }).lean()).toMatchObject({ status: 'COMPLETED', attempts: 2 });
+  });
 
   it('F07-T01: processes outbox and marks notification ACCEPTED', async () => {
     const { condo } = await setupEligiblePackage();

@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "app/api/queues/whatsapp-arrival/route.ts": {
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "whatsapp-package-arrival" }]
+    }
+  },
   "crons": [
     {
       "path": "/api/internal/cron/reconcile",

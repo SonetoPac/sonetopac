@@ -37,6 +37,12 @@ interface StorageLocation {
   code: string;
 }
 
+interface CreatedPackage {
+  id: string;
+  protocol: string;
+  whatsappNotificationQueued?: boolean;
+}
+
 export default function ReceberPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -55,7 +61,7 @@ export default function ReceberPage() {
   const [previews, setPreviews] = useState<string[]>([]);
   const [uploadStage, setUploadStage] = useState<{ percent: number; label: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [createdPkg, setCreatedPkg] = useState<{ id: string; protocol: string } | null>(null);
+  const [createdPkg, setCreatedPkg] = useState<CreatedPackage | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
   const [manualEdits, setManualEdits] = useState<Set<string>>(() => new Set());
 
@@ -75,14 +81,20 @@ export default function ReceberPage() {
     if (payload.carrier && !manualEdits.has('carrier')) {
       setCarrier(payload.carrier);
     }
-    if (payload.recipientName && !manualEdits.has('recipientName')) {
+    if (manualEdits.has('recipientName')) return;
+    if (manualEdits.has('apartmentId') && payload.apartmentId && payload.apartmentId !== apartmentId) {
+      return;
+    }
+    if (payload.recipientName) {
       setRecipientName(payload.recipientName);
+      setResidentId(payload.residentId ?? '');
     }
     if (payload.apartmentId && !manualEdits.has('apartmentId')) {
       setApartmentId(payload.apartmentId);
-    }
-    if (payload.residentId && !manualEdits.has('residentId')) {
-      setResidentId(payload.residentId);
+      if (payload.apartmentId !== apartmentId && !payload.recipientName) {
+        setRecipientName('');
+        setResidentId('');
+      }
     }
   }
 
@@ -206,7 +218,7 @@ export default function ReceberPage() {
     }
     setSubmitting(true);
     try {
-      const created = await apiFetch<{ id: string; protocol: string }>('/api/packages', {
+      const created = await apiFetch<CreatedPackage>('/api/packages', {
         method: 'POST',
         idempotencyKey,
         body: JSON.stringify({
@@ -259,6 +271,9 @@ export default function ReceberPage() {
         <div>
           <p className="text-xs text-[var(--fg-muted)]">Encomenda registrada com sucesso</p>
           <h1 className="text-2xl font-bold text-[var(--primary)] mt-1">{createdPkg.protocol}</h1>
+          {createdPkg.whatsappNotificationQueued && (
+            <p className="mt-2 text-sm text-[var(--fg-muted)]">Aviso de WhatsApp em processamento.</p>
+          )}
         </div>
         <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
           <Button size="lg" onClick={resetForm}>
@@ -298,6 +313,7 @@ export default function ReceberPage() {
               <Select
                 value={apartmentId}
                 onChange={(e) => {
+                  markManual('apartmentId');
                   setApartmentId(e.target.value);
                   setResidentId('');
                 }}
@@ -328,6 +344,7 @@ export default function ReceberPage() {
                       key={r._id}
                       type="button"
                       onClick={() => {
+                        markManual('recipientName');
                         setResidentId(r._id);
                         setRecipientName(r.name);
                       }}

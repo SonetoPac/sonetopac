@@ -5,6 +5,7 @@ import { allocateProtocol } from '@/lib/protocol';
 import { checkIdempotency, saveIdempotency } from '@/lib/idempotency';
 import { AppError } from '@/lib/errors';
 import { PACKAGE_ARRIVED_TEMPLATE } from '@/integrations/whatsapp/templates';
+import { normalizeText } from '@/lib/smart-labels/interpreter';
 import {
   ApartmentModel,
   AuditLogModel,
@@ -38,6 +39,7 @@ interface ReceivePackageResponse {
   status: string;
   receivedAt: Date | string;
   qrToken: string;
+  whatsappNotificationQueued?: boolean;
 }
 
 export async function receivePackage(
@@ -70,16 +72,24 @@ export async function receivePackage(
     }
 
     let resident = null;
+    const residentScope = {
+      condominiumId: auth.condominiumId,
+      apartmentId: apartment._id,
+      status: 'ACTIVE',
+    };
     if (input.residentId) {
       resident = await ResidentModel.findOne({
         _id: input.residentId,
-        condominiumId: auth.condominiumId,
-        apartmentId: apartment._id,
-        status: 'ACTIVE',
+        ...residentScope,
       }).session(session);
       if (!resident) {
         throw new AppError('VALIDATION_ERROR', 'Morador não pertence a este apartamento ou está inativo.');
       }
+    } else {
+      const recipientName = normalizeText(input.recipientName);
+      const residents = await ResidentModel.find(residentScope).session(session);
+      const matches = residents.filter((candidate) => normalizeText(candidate.name) === recipientName);
+      if (matches.length === 1) resident = matches[0];
     }
 
     const mediaAssets = await MediaAssetModel.find({
@@ -194,13 +204,11 @@ export async function receivePackage(
       session
     );
     const whatsappEnabled = settings ? settings.whatsappNotificationsEnabled : true;
+    const whatsappNotificationQueued = Boolean(
+      whatsappEnabled && resident?.whatsappOptIn?.enabled && resident.phoneE164
+    );
 
-    if (
-      whatsappEnabled &&
-      resident &&
-      resident.whatsappOptIn?.enabled &&
-      resident.phoneE164
-    ) {
+    if (resident && whatsappNotificationQueued) {
       const dedupeKey = `pkg_arrived:${String(pkg._id)}`;
       const [notification] = await NotificationModel.create(
         [
@@ -239,6 +247,7 @@ export async function receivePackage(
       status: pkg.status,
       receivedAt: pkg.receivedAt,
       qrToken: pkg.qrToken,
+      whatsappNotificationQueued,
     };
 
     await saveIdempotency(

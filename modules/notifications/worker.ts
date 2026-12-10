@@ -5,6 +5,7 @@ import {
   OutboxEventModel,
   PackageModel,
   ResidentModel,
+  SettingsModel,
 } from '@/modules/models';
 import { getWhatsAppAdapter } from '@/integrations/whatsapp';
 import {
@@ -62,16 +63,31 @@ export async function processOutboxBatch(limit = 10, dedupeKey?: string): Promis
       continue;
     }
 
-    const pkg = await PackageModel.findById(notification.packageId).lean();
-    const resident = await ResidentModel.findById(notification.residentId).lean();
+    if (['ACCEPTED', 'SENT', 'DELIVERED', 'READ'].includes(notification.status)) {
+      await OutboxEventModel.updateOne(
+        { _id: event._id, claimToken },
+        { $set: { status: 'COMPLETED' }, $unset: { leaseUntil: 1, claimToken: 1 } }
+      );
+      completed += 1;
+      continue;
+    }
+
+    const [pkg, resident, settings] = await Promise.all([
+      PackageModel.findById(notification.packageId).lean(),
+      ResidentModel.findById(notification.residentId).lean(),
+      SettingsModel.findOne({ condominiumId: notification.condominiumId })
+        .select('whatsappNotificationsEnabled').lean(),
+    ]);
 
     // Revalidate eligibility immediately before dispatch
     const isEligible =
       pkg &&
       pkg.status === 'AWAITING_PICKUP' &&
+      String(pkg.residentId) === String(notification.residentId) &&
       resident &&
       resident.status === 'ACTIVE' &&
       String(resident.apartmentId) === String(pkg.apartmentId) &&
+      settings?.whatsappNotificationsEnabled !== false &&
       Boolean(resident.whatsappOptIn?.enabled) &&
       Boolean(resident.phoneE164);
 
