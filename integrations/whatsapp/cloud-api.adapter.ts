@@ -214,7 +214,13 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         return primary;
       }
 
-      const fallback = await this.sendTemplate(
+    }
+
+    if (env.WHATSAPP_ARRIVAL_TEMPLATE_NAME !== 'pacote') {
+      if (!input.pickupToken) {
+        return { kind: 'PERMANENT_ERROR', code: 'MISSING_PICKUP_TOKEN', message: 'Link de retirada indisponível.' };
+      }
+      const outcome = await this.sendTemplate(
         input.toPhoneE164,
         'encomenda_entregue',
         PACKAGE_ARRIVED_TEMPLATE.language,
@@ -223,9 +229,9 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
           { type: 'text', text: input.protocol },
         ],
         undefined,
-        `?protocolo=${encodeURIComponent(input.protocol)}`
+        `?token=${encodeURIComponent(input.pickupToken)}`
       );
-      return fallback.kind === 'ACCEPTED' ? { ...fallback, templateName: 'encomenda_entregue' } : fallback;
+      return outcome.kind === 'ACCEPTED' ? { ...outcome, templateName: 'encomenda_entregue' } : outcome;
     }
 
     return this.sendTemplate(
@@ -382,6 +388,7 @@ export class WhatsAppCloudApiAdapter implements WhatsAppAdapter {
         toPhoneE164: input.toPhoneE164,
         recipientName,
         protocol,
+        pickupToken: 'exemplo',
       });
       if (outcome.kind === 'ACCEPTED') {
         return { sent: true, status: 200, messageId: outcome.providerMessageId, details: outcome.templateName };

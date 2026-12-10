@@ -17,12 +17,18 @@ export function proxy(request: NextRequest) {
 
   const isPublic =
     pathname === '/privacidade' ||
+    pathname === '/retirada' ||
     PUBLIC_PATHS.some((p) => pathname.startsWith(p)) ||
     pathname.startsWith('/_next') ||
     pathname.startsWith('/icons') ||
     pathname === '/manifest.webmanifest' ||
     pathname === '/sw.js' ||
     pathname === '/favicon.ico';
+
+  if (pathname === '/retirada') {
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('Referrer-Policy', 'no-referrer');
+  }
 
   if (!isPublic && !pathname.startsWith('/api/')) {
     const hasSessionCookie = Boolean(request.cookies.get('sonetopac_session')?.value);

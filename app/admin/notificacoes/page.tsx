@@ -34,7 +34,7 @@ export default function NotificacoesAdminPage() {
         hasPhoneNumberId: boolean;
         hasWebhookSecret: boolean;
         apiReachable: boolean;
-        arrivalTemplate: 'pacote' | 'retirada_pacote';
+        arrivalTemplate: 'pacote' | 'retirada_pacote' | 'encomenda_entregue';
         sendAvailability?: 'AVAILABLE' | 'LIMITED' | 'BLOCKED';
         businessVerificationRequired?: boolean;
         status?: number;
@@ -183,6 +183,8 @@ export default function NotificacoesAdminPage() {
           <p className="text-sm text-[var(--fg-muted)]">
             {arrivalTemplate === 'retirada_pacote'
               ? 'Aviso de retirada com imagem. Modelo alternativo: encomenda_entregue.'
+              : arrivalTemplate === 'encomenda_entregue'
+                ? 'Aviso de chegada com link para os dados e fotos da encomenda.'
               : renderPackageArrivedPreview()}
           </p>
         )}

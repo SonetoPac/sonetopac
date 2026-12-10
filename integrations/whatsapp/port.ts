@@ -8,6 +8,7 @@ export interface SendPackageNotificationInput {
   toPhoneE164: string;
   recipientName: string;
   protocol: string;
+  pickupToken?: string;
 }
 
 export interface SendPickupReminderInput extends SendPackageNotificationInput {

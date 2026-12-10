@@ -157,6 +157,7 @@ describe('Phase 07 — WHATSAPP_KEY support & credential verification', () => {
       toPhoneE164: '+5585999998888',
       recipientName: 'Maria Silva',
       protocol: 'SP-2026-0001',
+      pickupToken: 'token-do-pacote',
     });
 
     expect(outcome).toEqual({ kind: 'ACCEPTED', providerMessageId: 'wamid.fallback', templateName: 'encomenda_entregue' });
@@ -178,7 +179,7 @@ describe('Phase 07 — WHATSAPP_KEY support & credential verification', () => {
             { type: 'text', text: 'SP-2026-0001' },
           ] },
           { type: 'button', sub_type: 'url', index: '0', parameters: [
-            { type: 'text', text: '?protocolo=SP-2026-0001' },
+            { type: 'text', text: '?token=token-do-pacote' },
           ] },
         ],
       },

@@ -21,18 +21,32 @@ const months = [
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ];
 
+const textFilters = [
+  { key: 'apartment', label: 'Apartamento', placeholder: 'Número ou bloco - número' },
+  { key: 'recipient', label: 'Destinatário', placeholder: 'Nome do destinatário' },
+  { key: 'receiver', label: 'Quem recebeu', placeholder: 'Nome de quem retirou na portaria' },
+] as const;
+
+const emptyFilters = { apartment: '', recipient: '', receiver: '' };
+
 export default function ComprovantesPage() {
   const [year, setYear] = useState('');
   const [month, setMonth] = useState('');
   const [day, setDay] = useState('');
   const [date, setDate] = useState('');
+  const [filters, setFilters] = useState(emptyFilters);
+  const [appliedFilters, setAppliedFilters] = useState(emptyFilters);
   const [page, setPage] = useState(1);
   const daysInMonth = month ? new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate() : 0;
   const params = new URLSearchParams({ page: String(page) });
   if (date) params.set('date', date);
+  for (const { key } of textFilters) {
+    const value = appliedFilters[key].trim();
+    if (value) params.set(key, value);
+  }
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['pickups', date, page],
+    queryKey: ['pickups', params.toString()],
     queryFn: () => apiFetch<{ items: Receipt[]; hasMore: boolean }>(`/api/pickups?${params}`),
   });
 
@@ -45,6 +59,7 @@ export default function ComprovantesPage() {
           onSubmit={(event) => {
             event.preventDefault();
             setDate([year, month, day].filter(Boolean).join('-'));
+            setAppliedFilters(filters);
             setPage(1);
           }}
         >
@@ -81,6 +96,15 @@ export default function ComprovantesPage() {
               </Select>
             </label>
           </div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {textFilters.map(({ key, label, placeholder }) => (
+              <label key={key} className="space-y-1 text-sm font-medium">
+                <span>{label}</span>
+                <Input value={filters[key]} placeholder={placeholder} maxLength={120}
+                  onChange={(event) => setFilters({ ...filters, [key]: event.target.value })} />
+              </label>
+            ))}
+          </div>
           <div className="flex gap-2">
             <Button type="submit">Filtrar</Button>
             <Button type="button" variant="outline" onClick={() => {
@@ -88,6 +112,8 @@ export default function ComprovantesPage() {
               setMonth('');
               setDay('');
               setDate('');
+              setFilters(emptyFilters);
+              setAppliedFilters(emptyFilters);
               setPage(1);
             }}>
               Limpar filtros
@@ -97,7 +123,7 @@ export default function ComprovantesPage() {
       </Card>
 
       {isLoading ? <CardListSkeleton count={3} /> : isError ? <ErrorState onRetry={() => refetch()} />
-        : !data?.items.length ? <EmptyState title="Nenhum comprovante no período selecionado" />
+        : !data?.items.length ? <EmptyState title="Nenhum comprovante encontrado" />
         : data.items.map((receipt) => (
           <Card key={receipt._id} className="flex flex-wrap justify-between gap-2 text-sm">
             <div>

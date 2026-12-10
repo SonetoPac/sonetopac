@@ -257,6 +257,7 @@ describe('Phase 07 — WhatsApp Outbox Worker & Simulator', () => {
     expect(sendArrival).toHaveBeenCalledOnce();
     expect(sendArrival).toHaveBeenCalledWith({
       toPhoneE164: registration.phoneE164, recipientName: resident.name, protocol: receipt.data.protocol,
+      pickupToken: expect.stringMatching(/^[a-f0-9]{24}\.[A-Za-z0-9_-]{43}$/),
     });
     expect(await NotificationModel.findOne({ apartmentEmployeeId: employee._id }).lean()).toMatchObject({
       status: 'ACCEPTED', residentId: resident._id,

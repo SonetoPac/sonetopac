@@ -14,6 +14,7 @@ import {
   PACKAGE_ARRIVED_TEMPLATE,
 } from '@/integrations/whatsapp/templates';
 import { getEnv } from '@/lib/env';
+import { createPickupToken } from '@/modules/packages/pickup-link';
 
 const LEASE_MS = 60_000;
 
@@ -143,7 +144,7 @@ export async function processOutboxBatch(limit = 10, dedupeKey?: string | RegExp
       protocol: pkg.protocol,
     };
     const outcome = isArrival
-      ? await adapter.sendPackageArrived(message)
+      ? await adapter.sendPackageArrived({ ...message, pickupToken: createPickupToken(String(pkg._id)) })
       : await adapter.sendPickupReminder({
           ...message,
           apartmentLabel: [pkg.apartmentSnapshot.block, pkg.apartmentSnapshot.number].filter(Boolean).join(' - '),

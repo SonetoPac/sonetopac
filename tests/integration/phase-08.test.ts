@@ -16,8 +16,14 @@ import { sha256Hex } from '@/lib/security/crypto';
 import { GET as getPickupHistory } from '@/app/api/pickups/route';
 import { requireAuth } from '@/modules/auth/session';
 import { removeApartmentEmployee } from '@/modules/apartment-employees/service';
+import { createPickupToken, findPublicPickupPackage } from '@/modules/packages/pickup-link';
+import { GET as getPublicPhoto } from '@/app/api/public/retirada/[id]/route';
 
 vi.mock('@/modules/auth/session', () => ({ requireAuth: vi.fn() }));
+vi.mock('@/lib/db/connection', () => ({ connectDB: vi.fn() }));
+vi.mock('@/integrations/storage', () => ({
+  getStorageAdapter: () => ({ getObjectBuffer: async () => Buffer.from([1, 2, 3]) }),
+}));
 
 describe('Phase 08 — Pickups, Concurrency & Receipt Integrity', () => {
   beforeAll(async () => {
@@ -92,6 +98,17 @@ describe('Phase 08 — Pickups, Concurrency & Receipt Integrity', () => {
 
   it('F08-T02: confirms batch pickup atomically', async () => {
     const { auth, pkgIds, sigId } = await setupPackages(2);
+    const token = createPickupToken(pkgIds[0]);
+    const publicPackage = await findPublicPickupPackage(token);
+    expect(publicPackage).toMatchObject({ recipientName: 'Morador 08' });
+    expect(publicPackage?.photoIds).toHaveLength(1);
+    const photoId = String(publicPackage?.photoIds[0]);
+    const photoRequest = new Request(`http://localhost/api/public/retirada/${photoId}?token=${token}`);
+    const availablePhoto = await getPublicPhoto(photoRequest, { params: Promise.resolve({ id: photoId }) });
+    expect(availablePhoto.status).toBe(200);
+    expect(availablePhoto.headers.get('content-type')).toBe('image/jpeg');
+    expect([...new Uint8Array(await availablePhoto.arrayBuffer())]).toEqual([1, 2, 3]);
+    expect((await getPublicPhoto(photoRequest, { params: Promise.resolve({ id: sigId }) })).status).toBe(404);
     const res = await confirmPickup(
       auth,
       {
@@ -106,6 +123,10 @@ describe('Phase 08 — Pickups, Concurrency & Receipt Integrity', () => {
     expect(res.statusCode).toBe(201);
     const delivered = await PackageModel.countDocuments({ status: 'DELIVERED' });
     expect(delivered).toBe(2);
+    expect(await findPublicPickupPackage(token)).toBeNull();
+    const photoResponse = await getPublicPhoto(photoRequest, { params: Promise.resolve({ id: photoId }) });
+    expect(photoResponse.status).toBe(404);
+    expect(photoResponse.headers.get('cache-control')).toBe('no-store');
   });
 
   it('F08-T06: prevents concurrent double-pickup of the same package', async () => {
@@ -174,6 +195,17 @@ describe('Phase 08 — Pickups, Concurrency & Receipt Integrity', () => {
     expect(await PickupModel.findById((data as { id: string }).id).lean()).toMatchObject({
       receiverName: employee.name, receiverEmployeeId: employee._id, receiverType: 'EMPLOYEE',
     });
+    vi.mocked(requireAuth).mockResolvedValue(auth);
+    const history = async (filters: Record<string, string>) => {
+      const request = new Request(`http://localhost/api/pickups?${new URLSearchParams(filters)}`);
+      return (await (await getPickupHistory(request)).json()).data.items;
+    };
+    expect(await history({ apartment: 'A - 101', recipient: 'morador', receiver: 'cadastrada' }))
+      .toMatchObject([{ _id: (data as { id: string }).id }]);
+    expect(await history({ apartment: 'B - 101' })).toEqual([]);
+    expect(await history({ recipient: employee.name })).toEqual([]);
+    expect(await history({ receiver: 'Morador 08' })).toEqual([]);
+    expect(await history({ recipient: '.*' })).toEqual([]);
   });
 
   it('lists the concierge receipts by Fortaleza day, month or year and scopes the condominium', async () => {
