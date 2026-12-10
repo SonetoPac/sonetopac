@@ -32,13 +32,20 @@ export function PortariaShell({
     queryFn: () => apiFetch<{ role: string }>('/api/me'),
     retry: false,
   });
-  const { data: summary } = useQuery({
+  const isHome = pathname === '/';
+  const { data: homeSummary } = useQuery({
     queryKey: ['portaria', 'summary'],
     queryFn: () => apiFetch<{ awaitingPickup: number }>('/api/portaria/summary'),
+    enabled: false,
+  });
+  const { data: pendingSummary } = useQuery({
+    queryKey: ['portaria', 'summary', 'pending'],
+    queryFn: () => apiFetch<{ awaitingPickup: number }>('/api/portaria/summary?view=pending'),
+    enabled: !isHome,
     retry: false,
   });
   const isAdmin = isAdminProp ?? me?.role === 'ADMIN';
-  const pendingCount = summary?.awaitingPickup ?? 0;
+  const pendingCount = (isHome ? homeSummary : pendingSummary ?? homeSummary)?.awaitingPickup ?? 0;
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--fg)]">

@@ -1,0 +1,1 @@
+export const PACKAGE_PREVIEW_MAX_BYTES = 24 * 1024;

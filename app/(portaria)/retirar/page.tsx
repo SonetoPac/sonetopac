@@ -29,6 +29,7 @@ interface PackageItem {
   apartmentId: string;
   apartmentSnapshot: { block?: string; number: string };
   photoIds?: string[];
+  previewJpeg?: string;
 }
 
 type ReceiverType = 'RECIPIENT' | 'RESIDENT' | 'EMPLOYEE' | 'AUTHORIZED_THIRD_PARTY';
@@ -92,7 +93,7 @@ export default function RetirarPage() {
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['packages', 'awaiting-pickup'],
     queryFn: () =>
-      apiFetch<{ items: PackageItem[] }>('/api/packages?status=AWAITING_PICKUP&limit=50'),
+      apiFetch<{ items: PackageItem[] }>('/api/packages?view=concierge&previews=1&status=AWAITING_PICKUP&limit=50'),
   });
 
   const selectedPackages = (data?.items ?? []).filter((pkg) => selectedIds.includes(pkg._id));
@@ -309,7 +310,8 @@ export default function RetirarPage() {
                         className="relative h-20 w-24 shrink-0 overflow-hidden rounded-lg bg-[var(--surface-muted)] sm:h-24 sm:w-32"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element -- Serve authenticated media directly. */}
-                        <img src={`/api/media/${photoId}`} alt="" loading="lazy"
+                        <img src={pkg.previewJpeg ? `data:image/jpeg;base64,${pkg.previewJpeg}` : `/api/media/${photoId}?size=preview`}
+                          alt="" loading="lazy"
                           className="h-full w-full object-contain" />
                         <span className="absolute bottom-1 right-1 flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-1 text-xs text-white">
                           {(pkg.photoIds?.length ?? 0) > 1 && pkg.photoIds?.length}

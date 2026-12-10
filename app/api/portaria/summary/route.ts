@@ -3,10 +3,15 @@ import { createCorrelationId } from '@/lib/logger';
 import { requireAuth } from '@/modules/auth/session';
 import { NotificationModel, PackageModel } from '@/modules/models';
 
-export async function GET() {
+export async function GET(request: Request) {
   const requestId = createCorrelationId();
   try {
     const auth = await requireAuth();
+    const pendingQuery = { condominiumId: auth.condominiumId, status: 'AWAITING_PICKUP' };
+    if (new URL(request.url).searchParams.get('view') === 'pending') {
+      const awaitingPickup = await PackageModel.countDocuments(pendingQuery);
+      return jsonSuccess({ awaitingPickup }, 200, requestId);
+    }
     const now = new Date();
     const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     const threeDaysAgo = new Date(now.getTime() - 3 * 86_400_000);
@@ -22,10 +27,7 @@ export async function GET() {
           status: 'DELIVERED',
           deliveredAt: { $gte: startOfDay },
         }),
-        PackageModel.countDocuments({
-          condominiumId: auth.condominiumId,
-          status: 'AWAITING_PICKUP',
-        }),
+        PackageModel.countDocuments(pendingQuery),
         PackageModel.countDocuments({
           condominiumId: auth.condominiumId,
           status: 'AWAITING_PICKUP',

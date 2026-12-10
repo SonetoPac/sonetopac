@@ -31,7 +31,7 @@ export default function PortariaHomePage() {
           status: string;
           apartmentSnapshot: { block?: string; number: string };
         }>;
-      }>('/api/packages?status=AWAITING_PICKUP&limit=5'),
+      }>('/api/packages?view=concierge&status=AWAITING_PICKUP&limit=5'),
   });
 
   return (

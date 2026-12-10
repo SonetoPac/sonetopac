@@ -15,6 +15,7 @@ interface PackageItem {
   apartmentSnapshot: { block?: string; number: string };
   storageLocationCodeSnapshot?: string;
   photoIds?: string[];
+  previewJpeg?: string;
   receivedAt: string;
   status: string;
 }
@@ -33,7 +34,7 @@ export default function PendenciasPage() {
     queryKey: ['packages', 'pending', appliedSearch],
     queryFn: ({ signal }) =>
       apiFetch<{ items: PackageItem[] }>(
-        `/api/packages?status=AWAITING_PICKUP&search=${encodeURIComponent(appliedSearch)}`,
+        `/api/packages?view=concierge&previews=1&status=AWAITING_PICKUP&search=${encodeURIComponent(appliedSearch)}`,
         { signal }
       ),
   });
@@ -87,7 +88,7 @@ export default function PendenciasPage() {
                     {pkg.photoIds?.[0] && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={`/api/media/${pkg.photoIds[0]}`}
+                        src={pkg.previewJpeg ? `data:image/jpeg;base64,${pkg.previewJpeg}` : `/api/media/${pkg.photoIds[0]}?size=preview`}
                         alt=""
                         loading="lazy"
                         className="h-12 w-12 rounded-lg object-cover border border-[var(--border)] shrink-0"

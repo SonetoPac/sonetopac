@@ -1,9 +1,16 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { after } from 'next/server';
 import { send } from '@vercel/queue';
+import { Types } from 'mongoose';
 import { POST as registerPackage } from '@/app/api/packages/route';
+import { GET as getPackages } from '@/app/api/packages/route';
+import { GET as getSummary } from '@/app/api/portaria/summary/route';
+import { POST as completeUpload } from '@/app/api/uploads/complete/route';
+import { GET as readMedia } from '@/app/api/media/[id]/route';
+import { GET as runReminders } from '@/app/api/internal/cron/reminders/route';
+import { GET as cleanMedia } from '@/app/api/internal/cron/cleanup-media/route';
 import { requireAuth } from '@/modules/auth/session';
-import { resetEnvCache } from '@/lib/env';
+import { getEnv, resetEnvCache } from '@/lib/env';
 import { startTestMongo, clearTestMongo, stopTestMongo } from '@/tests/setup/mongo-replset';
 import {
   ApartmentEmployeeModel,
@@ -14,6 +21,7 @@ import {
   OutboxEventModel,
   PackageModel,
   ResidentModel,
+  SettingsModel,
   UserModel,
 } from '@/modules/models';
 import { getStorageAdapter } from '@/integrations/storage';
@@ -118,6 +126,105 @@ describe('Phase 07 — WhatsApp Outbox Worker & Simulator', () => {
 
     return { ...data, packageId: received.data.id };
   }
+
+  it('serves photo previews and preserves the full image and legacy fallback', async () => {
+    const { auth, payload } = await setupRecipient();
+    vi.mocked(requireAuth).mockResolvedValue(auth);
+    const id = payload.photoIds[0];
+    const storage = getStorageAdapter();
+    const original = Buffer.concat([Buffer.from([255, 216, 255]), Buffer.alloc(2048, 42)]);
+    const preview = original.subarray(0, 32);
+    await storage.putObjectBuffer('wa/photo.jpg', original, 'image/jpeg');
+    const params = { params: Promise.resolve({ id }) };
+    const previewRequest = new Request('http://localhost/api/media/photo?size=preview');
+    expect(Buffer.from(await (await readMedia(previewRequest, params)).arrayBuffer())).toEqual(original);
+
+    const complete = await completeUpload(new Request('http://localhost/api/uploads/complete', {
+      method: 'POST',
+      body: JSON.stringify({ assetId: id, previewJpeg: preview.toString('base64') }),
+    }));
+    expect(complete.status).toBe(200);
+
+    const response = await readMedia(previewRequest, params);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(preview);
+    const full = await readMedia(new Request('http://localhost/api/media/photo'), params);
+    expect(Buffer.from(await full.arrayBuffer())).toEqual(original);
+    vi.mocked(requireAuth).mockResolvedValue({ ...auth, condominiumId: String(auth.userId) });
+    expect((await readMedia(previewRequest, params)).status).toBe(404);
+  });
+
+  it('projects the concierge list and returns the same pending count as the full summary', async () => {
+    const { auth, packageId } = await setupEligiblePackage();
+    vi.mocked(requireAuth).mockResolvedValue(auth);
+    const full = (await (await getPackages(new Request('http://localhost/api/packages'))).json()).data.items;
+    const compact = (await (await getPackages(new Request('http://localhost/api/packages?view=concierge'))).json()).data.items;
+    expect(compact).toMatchObject([{ _id: packageId, photoIds: full[0].photoIds }]);
+    expect(compact[0]).not.toHaveProperty('condominiumId');
+    expect(JSON.stringify(compact).length).toBeLessThan(JSON.stringify(full).length);
+    const preview = Buffer.from([255, 216, 255, 0]);
+    await MediaAssetModel.updateOne({ _id: full[0].photoIds[0], status: 'LINKED' }, { $set: { previewJpeg: preview } });
+    const withPreviews = (await (await getPackages(
+      new Request('http://localhost/api/packages?view=concierge&previews=1')
+    )).json()).data.items;
+    expect(withPreviews[0].previewJpeg).toBe(preview.toString('base64'));
+    const summary = (await (await getSummary(new Request('http://localhost/api/portaria/summary'))).json()).data;
+    const pending = (await (await getSummary(new Request('http://localhost/api/portaria/summary?view=pending'))).json()).data;
+    expect(pending).toEqual({ awaitingPickup: summary.awaitingPickup });
+  });
+
+  it('uses the package index for a notification history in a populated condominium', async () => {
+    const { condo, resident, packageId } = await setupEligiblePackage();
+    await NotificationModel.insertMany(Array.from({ length: 300 }, (_, index) => ({
+      condominiumId: condo._id, residentId: resident._id, packageId: new Types.ObjectId(),
+      dedupeKey: `benchmark-${index}`, templateName: 'example',
+    })));
+    const query = { condominiumId: condo._id, packageId: new Types.ObjectId(packageId) };
+    const sort = { createdAt: 1 as const, _id: 1 as const };
+    const baseline = await NotificationModel.collection.find(query).sort(sort)
+      .hint('condominiumId_1_dedupeKey_1').explain('executionStats');
+    const optimized = await NotificationModel.collection.find(query).sort(sort).explain('executionStats');
+    expect(baseline.executionStats.totalDocsExamined).toBe(301);
+    expect(optimized.executionStats.totalDocsExamined).toBe(1);
+    expect(optimized.executionStats.nReturned).toBe(1);
+  });
+
+  it('retries reminder scheduling and expired media cleanup safely', async () => {
+    const { auth, condo, packageId } = await setupEligiblePackage();
+    await SettingsModel.create({
+      condominiumId: condo._id, condominiumName: condo.name, whatsappNotificationsEnabled: true, reminderIntervalsDays: [1],
+    });
+    await PackageModel.updateOne({ _id: packageId }, { $set: { receivedAt: new Date(Date.now() - 2 * 86_400_000) } });
+    const cronRequest = new Request('http://localhost/api/internal/cron', {
+      headers: { authorization: `Bearer ${getEnv().CRON_SECRET}` },
+    });
+    const [first, overlapping] = await Promise.all([runReminders(cronRequest), runReminders(cronRequest)]);
+    expect(first.status).toBe(200);
+    expect(overlapping.status).toBe(200);
+    expect(await NotificationModel.countDocuments({ purpose: 'PICKUP_REMINDER' })).toBe(1);
+    expect(await OutboxEventModel.countDocuments({ eventType: 'SEND_PICKUP_REMINDER' })).toBe(1);
+    const reminder = await NotificationModel.findOne({ purpose: 'PICKUP_REMINDER' });
+    await OutboxEventModel.deleteOne({ referenceId: reminder._id });
+    expect((await (await runReminders(cronRequest)).json()).data).toEqual({ queued: 1 });
+    const residentQueries = vi.spyOn(ResidentModel, 'find');
+    expect((await (await runReminders(cronRequest)).json()).data).toEqual({ queued: 0 });
+    expect(residentQueries).not.toHaveBeenCalled();
+
+    const storage = getStorageAdapter();
+    await storage.putObjectBuffer('expired-photo.jpg', Buffer.alloc(32), 'image/jpeg');
+    const expired = await MediaAssetModel.create({
+      condominiumId: condo._id, uploadedBy: auth.userId, purpose: 'PACKAGE_PHOTO', objectKey: 'expired-photo.jpg',
+      mimeType: 'image/jpeg', expiresAt: new Date(0), status: 'VERIFIED', previewJpeg: Buffer.alloc(16),
+    });
+    const deleteObject = vi.spyOn(storage, 'deleteObject').mockRejectedValueOnce(new Error('Storage temporarily unavailable'));
+    expect((await cleanMedia(cronRequest)).status).toBe(500);
+    expect(await MediaAssetModel.findById(expired._id)).toMatchObject({ status: 'EXPIRED' });
+    expect((await (await cleanMedia(cronRequest)).json()).data).toEqual({ cleaned: 1 });
+    expect((await (await cleanMedia(cronRequest)).json()).data).toEqual({ cleaned: 0 });
+    expect(await storage.exists('wa/photo.jpg')).toBe(true);
+    expect(await storage.exists('expired-photo.jpg')).toBe(false);
+    expect(deleteObject).toHaveBeenCalledTimes(2);
+  });
 
   it('queues a registered resident after HTTP receipt and sends their named Meta template once', async () => {
     const { auth, payload, resident, apt, condo } = await setupRecipient();

@@ -122,6 +122,7 @@ const MediaAssetSchema = new Schema(
     mimeType: { type: String, required: true },
     bytes: { type: Number, default: 0 },
     sha256: { type: String },
+    previewJpeg: { type: Buffer, select: false },
     status: {
       type: String,
       enum: ['PENDING_VERIFICATION', 'VERIFIED', 'LINKED', 'EXPIRED', 'REJECTED'],
@@ -135,6 +136,7 @@ const MediaAssetSchema = new Schema(
 );
 MediaAssetSchema.index({ objectKey: 1 }, { unique: true });
 MediaAssetSchema.index({ condominiumId: 1, status: 1, expiresAt: 1 });
+MediaAssetSchema.index({ status: 1, expiresAt: 1 });
 
 // 8. Packages
 const PackageSchema = new Schema(
@@ -287,6 +289,7 @@ const NotificationSchema = new Schema(
   { timestamps: true, collection: 'notifications' }
 );
 NotificationSchema.index({ condominiumId: 1, dedupeKey: 1 }, { unique: true });
+NotificationSchema.index({ condominiumId: 1, packageId: 1, createdAt: 1, _id: 1 });
 NotificationSchema.index({ providerMessageId: 1 }, { sparse: true });
 
 // 13. Notification Attempts

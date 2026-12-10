@@ -36,7 +36,7 @@ it('fills the package recipient and shows the selected apartment’s residents a
   render(<QueryClientProvider client={client}><RetirarPage /></QueryClientProvider>);
 
   const photo = await screen.findByRole('button', { name: /Ampliar foto da encomenda SP-2026-0001/ });
-  expect(photo.querySelector('img')).toHaveAttribute('src', '/api/media/photo-1');
+  expect(photo.querySelector('img')).toHaveAttribute('src', '/api/media/photo-1?size=preview');
   const packageCheckbox = screen.getByRole('checkbox', { name: /Destinatária Cadastrada/ });
   await user.click(photo);
   expect(screen.getByRole('dialog')).toBeVisible();

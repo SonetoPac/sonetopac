@@ -17,23 +17,38 @@ export async function GET(request: Request) {
     }
 
     await connectDB();
-    const expired = await MediaAssetModel.find({
-      status: { $in: ['PENDING_VERIFICATION', 'VERIFIED'] },
+    const eligible = {
+      status: { $in: ['PENDING_VERIFICATION', 'VERIFIED', 'EXPIRED'] },
       expiresAt: { $lte: new Date() },
       linkedResourceId: { $exists: false },
-    })
+    };
+    const candidates = await MediaAssetModel.find(eligible)
+      .select('_id')
       .limit(100)
       .lean();
+    if (!candidates.length) return jsonSuccess({ cleaned: 0 }, 200, requestId);
 
+    const ids = { $in: candidates.map((asset) => asset._id) };
+    await MediaAssetModel.updateMany({ ...eligible, _id: ids }, { $set: { status: 'EXPIRED' } });
+    const expired = await MediaAssetModel.find({ ...eligible, _id: ids, status: 'EXPIRED' })
+      .select('objectKey').lean();
     const storage = getStorageAdapter();
-    let cleaned = 0;
-    for (const asset of expired) {
-      await storage.deleteObject(asset.objectKey);
-      await MediaAssetModel.updateOne({ _id: asset._id }, { $set: { status: 'EXPIRED' } });
-      cleaned += 1;
+    const cleanedIds = [];
+    try {
+      for (const asset of expired) {
+        await storage.deleteObject(asset.objectKey);
+        cleanedIds.push(asset._id);
+      }
+    } finally {
+      if (cleanedIds.length) {
+        await MediaAssetModel.updateMany(
+          { _id: { $in: cleanedIds }, status: 'EXPIRED' },
+          { $unset: { expiresAt: 1, previewJpeg: 1 } },
+        );
+      }
     }
 
-    return jsonSuccess({ cleaned }, 200, requestId);
+    return jsonSuccess({ cleaned: cleanedIds.length }, 200, requestId);
   } catch (err) {
     return jsonError(err, requestId);
   }

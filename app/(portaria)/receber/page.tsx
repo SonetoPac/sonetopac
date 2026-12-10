@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, CheckCircle2, ImagePlus, Trash2 } from 'lucide-react';
 import { apiFetch, HttpClientError } from '@/lib/http/client';
 import { uploadWithProgress } from '@/lib/http/upload';
+import { PACKAGE_PREVIEW_MAX_BYTES } from '@/lib/media/package-preview';
 import {
   Button,
   Card,
@@ -130,20 +131,35 @@ export default function ReceberPage() {
     return '';
   }
 
-  async function compressImage(file: File): Promise<Blob> {
-    if (!file.type.startsWith('image/')) return file;
+  async function compressImage(file: File): Promise<{ photo: Blob; previewJpeg?: string }> {
+    if (!file.type.startsWith('image/')) return { photo: file };
     const bitmap = await createImageBitmap(file);
-    const maxDim = 1600;
-    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
     const ctx = canvas.getContext('2d');
-    if (!ctx) return file;
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    return new Promise((resolve) =>
-      canvas.toBlob((b) => resolve(b ?? file), 'image/jpeg', 0.8)
-    );
+    try {
+      if (!ctx) return { photo: file };
+      const draw = (maxSide: number) => {
+        const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      };
+
+      draw(1600);
+      const photo = await new Promise<Blob>((resolve) =>
+        canvas.toBlob((blob) => resolve(blob ?? file), 'image/jpeg', 0.8)
+      );
+      draw(240);
+      const previewJpeg = canvas.toDataURL('image/jpeg', 0.65).split(',')[1];
+      return {
+        photo,
+        previewJpeg: previewJpeg && previewJpeg.length <= 4 * Math.floor(PACKAGE_PREVIEW_MAX_BYTES / 3)
+          ? previewJpeg
+          : undefined,
+      };
+    } finally {
+      bitmap.close();
+    }
   }
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -151,7 +167,7 @@ export default function ReceberPage() {
     if (!file) return;
     setUploadStage({ percent: 15, label: 'Comprimindo imagem...' });
     try {
-      const compressed = await compressImage(file);
+      const { photo: compressed, previewJpeg } = await compressImage(file);
       setUploadStage({ percent: 30, label: 'Autorizando envio...' });
 
       const auth = await apiFetch<{
@@ -175,7 +191,7 @@ export default function ReceberPage() {
       setUploadStage({ percent: 95, label: 'Verificando integridade...' });
       await apiFetch('/api/uploads/complete', {
         method: 'POST',
-        body: JSON.stringify({ assetId: auth.assetId }),
+        body: JSON.stringify({ assetId: auth.assetId, previewJpeg }),
       });
 
       setUploadStage({ percent: 100, label: 'Foto pronta!' });
