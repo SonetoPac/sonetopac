@@ -41,7 +41,7 @@ export default function PacoteDetalhePage({
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<'return' | 'cancel' | null>(null);
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['package', id],
     queryFn: () =>
       apiFetch<{
@@ -68,10 +68,17 @@ export default function PacoteDetalhePage({
           lastErrorMessage?: string;
         }>;
       }>(`/api/packages/${id}`),
-    refetchInterval: (query) => query.state.data?.notifications.some(
-      (item) => Date.now() - Date.parse(item.updatedAt) < 120_000 &&
-        ['PENDING', 'PROCESSING', 'ACCEPTED', 'SENT'].includes(item.status)
-    ) ? 5000 : false,
+    refetchInterval: (query) => {
+      const now = Date.now();
+      const notifications = query.state.data?.notifications ?? [];
+      const canRefresh = (status: string, interval: number) => notifications.some(
+        (item) => item.status === status && now - Date.parse(item.updatedAt) + interval < 120_000
+      );
+
+      if (canRefresh('PENDING', 10_000) || canRefresh('PROCESSING', 10_000)) return 10_000;
+      if (canRefresh('ACCEPTED', 20_000) || canRefresh('SENT', 20_000)) return 20_000;
+      return false;
+    },
   });
 
   const eventsQuery = useQuery({
@@ -182,7 +189,14 @@ export default function PacoteDetalhePage({
       </Card>
 
       <Card className="space-y-2 text-sm">
-        <p className="font-semibold">Avisos por WhatsApp</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-semibold">Avisos por WhatsApp</p>
+          {data.notifications.length > 0 && (
+            <Button size="sm" variant="outline" disabled={isFetching} onClick={() => refetch()}>
+              Atualizar avisos
+            </Button>
+          )}
+        </div>
         {data.notifications.length ? data.notifications.map((notification) => {
           const { variant, label } = getNotificationStatusMeta(notification.status);
           const detail = getNotificationErrorMessage(notification.lastErrorCode, notification.lastErrorMessage);
@@ -208,6 +222,7 @@ export default function PacoteDetalhePage({
             key={pid}
             src={`/api/media/${pid}`}
             alt="Foto da encomenda"
+            loading="lazy"
             className="rounded-xl border border-[var(--border)] w-full h-40 object-cover"
           />
         ))}

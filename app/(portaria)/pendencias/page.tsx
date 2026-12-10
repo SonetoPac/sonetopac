@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
@@ -21,11 +21,20 @@ interface PackageItem {
 
 export default function PendenciasPage() {
   const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const trimmedSearch = search.trim();
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAppliedSearch(trimmedSearch), 300);
+    return () => window.clearTimeout(timer);
+  }, [trimmedSearch]);
+
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['packages', 'pending', search],
-    queryFn: () =>
+    queryKey: ['packages', 'pending', appliedSearch],
+    queryFn: ({ signal }) =>
       apiFetch<{ items: PackageItem[] }>(
-        `/api/packages?status=AWAITING_PICKUP&search=${encodeURIComponent(search)}`
+        `/api/packages?status=AWAITING_PICKUP&search=${encodeURIComponent(appliedSearch)}`,
+        { signal }
       ),
   });
 
@@ -50,7 +59,10 @@ export default function PendenciasPage() {
           <button
             type="button"
             aria-label="Limpar busca"
-            onClick={() => setSearch('')}
+            onClick={() => {
+              setSearch('');
+              setAppliedSearch('');
+            }}
             className="absolute right-2 top-2 min-h-[28px] min-w-[28px] flex items-center justify-center rounded-lg hover:bg-[var(--surface-muted)]"
           >
             <X className="h-4 w-4" />
@@ -69,7 +81,7 @@ export default function PendenciasPage() {
           {data.items.map((pkg) => {
             const meta = getPackageStatusMeta(pkg.status);
             return (
-              <Link key={pkg._id} href={`/pacotes/${pkg._id}`} className="block">
+              <Link key={pkg._id} href={`/pacotes/${pkg._id}`} prefetch={false} className="block">
                 <Card className="flex items-center justify-between gap-3 hover:bg-[var(--surface-muted)]">
                   <div className="flex items-center gap-3 min-w-0">
                     {pkg.photoIds?.[0] && (
@@ -77,6 +89,7 @@ export default function PendenciasPage() {
                       <img
                         src={`/api/media/${pkg.photoIds[0]}`}
                         alt=""
+                        loading="lazy"
                         className="h-12 w-12 rounded-lg object-cover border border-[var(--border)] shrink-0"
                       />
                     )}
